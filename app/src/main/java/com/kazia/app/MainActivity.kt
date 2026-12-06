@@ -80,11 +80,7 @@ private fun findPhoneAccountForCarrier(context: Context, carrier: String): andro
     } ?: return null
 
     return accounts.firstOrNull { account ->
-        val accountSubscriptionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            TelephonyManager.getSubscriptionId(account)
-        } else {
-            account.id.toIntOrNull()
-        }
+        val accountSubscriptionId = account.id.toIntOrNull()
         accountSubscriptionId == matchingSubscription.subscriptionId
     }
 }
