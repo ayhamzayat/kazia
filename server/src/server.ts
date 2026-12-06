@@ -6,7 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { PrismaClient, UserRole, OrderStatus } from "@prisma/client";
+import { PrismaClient, Prisma, UserRole, OrderStatus } from "@prisma/client";
 
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true, trustProxy: true });
@@ -200,7 +200,7 @@ app.patch("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (req
     return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
   }
   try {
-    return await prisma.service.update({ where: { id: params.data.id }, data: parsed.data });
+    return await prisma.service.update({ where: { id: params.data.id }, data: { ...parsed.data, ...(parsed.data.denominations === null ? { denominations: Prisma.DbNull } : {}) } });
   } catch (error) {
     if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الخدمة غير موجودة" });
     throw error;
