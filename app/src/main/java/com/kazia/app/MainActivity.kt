@@ -9,6 +9,7 @@ import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,7 +80,12 @@ private fun findPhoneAccountForCarrier(context: Context, carrier: String): andro
     } ?: return null
 
     return accounts.firstOrNull { account ->
-        TelephonyManager.getSubscriptionId(account) == matchingSubscription.subscriptionId
+        val accountSubscriptionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            TelephonyManager.getSubscriptionId(account)
+        } else {
+            account.id.toIntOrNull()
+        }
+        accountSubscriptionId == matchingSubscription.subscriptionId
     }
 }
 
