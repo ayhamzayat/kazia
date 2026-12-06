@@ -1,0 +1,18 @@
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+server/.env
+web/.env
+# Node
+node_modules/
+**/node_modules/
+server/dist/
+web/dist/
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
