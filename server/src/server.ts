@@ -100,7 +100,7 @@ app.get("/api/v1/services", async () => {
   return prisma.service.findMany({
     where: { isActive: true },
     orderBy: [{ category: "asc" }, { name: "asc" }],
-    select: { id: true, code: true, name: true, description: true, category: true, provider: true, requiresPhone: true, denominations: true },
+    select: { id: true, code: true, name: true, description: true, category: true, provider: true, requiresPhone: true, denominations: true, price: true },
   });
 });
 
