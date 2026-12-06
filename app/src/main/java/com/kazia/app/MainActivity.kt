@@ -1,49 +1,29 @@
 package com.kazia.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.CompositionLocalProvider
-import com.kazia.app.core.CommissionCalculator
 import com.kazia.app.core.PhoneNumberValidator
 
 class MainActivity : ComponentActivity() {
@@ -51,73 +31,81 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
-                    ) {
-                        UnitsScreen()
-                    }
-                }
+                MaterialTheme { Surface(Modifier.fillMaxSize()) { UnitsScreen() } }
             }
         }
     }
 }
 
-private data class UnitSale(
-    val company: String,
-    val phone: String,
-    val amount: Long,
-    val commission: Long,
-    val time: String
-)
+private data class Denomination(val category: Int, val price: Double)
+private data class Sale(val company: String, val phone: String, val category: Int, val price: Double, val time: String)
+
+private val syr = listOf(
+    5 to 3.84, 10 to 5.67, 15 to 9.61, 25 to 20.19, 30 to 25.96, 35 to 30.76,
+    50 to 40.38, 55 to 45.19, 60 to 48.07, 65 to 52.88, 70 to 62.50, 80 to 68.26,
+    85 to 72.11, 95 to 77.88, 100 to 81.73, 120 to 100.96, 140 to 115.38,
+    160 to 130.76, 175 to 144.23, 190 to 160.57, 200 to 163.46, 210 to 173.07,
+    220 to 183.65, 230 to 192.30, 250 to 211.53, 290 to 240.38, 350 to 288.46,
+    380 to 317.30, 450 to 370.19, 520 to 432.69, 580 to 480.76, 700 to 576.92,
+    850 to 721.15, 950 to 769.23, 1150 to 951.92, 1250 to 1057.69,
+    2300 to 1923.07, 2550 to 2115.38, 2900 to 2403.84
+).map { Denomination(it.first, it.second) }
+
+private val mtn = listOf(
+    15 to 12.0, 25 to 20.0, 30 to 25.0, 35 to 30.0, 45 to 35.0, 50 to 40.0,
+    60 to 50.0, 75 to 60.0, 100 to 85.0, 110 to 90.0, 120 to 100.0,
+    180 to 150.0, 190 to 160.0, 200 to 170.0, 220 to 180.0, 230 to 190.0,
+    265 to 220.0, 275 to 230.0, 300 to 250.0, 325 to 270.0, 340 to 280.0,
+    360 to 300.0, 385 to 320.0, 395 to 330.0, 410 to 340.0, 420 to 350.0,
+    430 to 360.0, 450 to 370.0, 480 to 400.0, 530 to 440.0, 540 to 450.0,
+    580 to 460.0, 600 to 500.0, 640 to 530.0, 660 to 550.0, 700 to 580.0,
+    720 to 600.0, 780 to 650.0, 850 to 700.0, 900 to 750.0, 960 to 800.0,
+    1200 to 1000.0
+).map { Denomination(it.first, it.second) }
 
 @Composable
 private fun UnitsScreen() {
+    val context = LocalContext.current
     var company by remember { mutableStateOf("سيرياتيل") }
     var phone by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var showConfirmation by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val sales = remember { mutableStateListOf<UnitSale>() }
+    var pin by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<Denomination?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<String?>(null) }
+    val history = remember { mutableStateListOf<Sale>() }
+    val options = if (company == "سيرياتيل") syr else mtn
+    val valid = PhoneNumberValidator.isValidSyrianMobile(phone)
+    val fmt: (Double) -> String = { String.format(java.util.Locale.US, "%,.2f", it) }
 
-    val amount = amountText.toLongOrNull() ?: 0L
-    val commission = if (amount > 0) CommissionCalculator.calculate(amount, 2.0) else 0L
-    val phoneValid = PhoneNumberValidator.isValidSyrianMobile(phone)
-    val amountValid = amount > 0
-    val moneyFormat: (Long) -> String = { it.toString().reversed().chunked(3).joinToString(",").reversed() }
-
-    Scaffold { padding ->
+    Scaffold { inset ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.fillMaxSize().padding(inset),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("كازية", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("بيع وحدات سيرياتيل وMTN فقط", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("كازية", fontSize = 34.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimary)
+                        Text("منصة بيع وحدات سيرياتيل وMTN", color = MaterialTheme.colorScheme.onPrimary)
+                        Text("اختيار الفئة وتنفيذ الشحن بخطوات واضحة", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .8f))
+                    }
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("بيع وحدات", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text("اختر الشركة", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilterChip(
-                                selected = company == "سيرياتيل",
-                                onClick = { company = "سيرياتيل" },
-                                label = { Text("سيرياتيل") }
-                            )
-                            FilterChip(
-                                selected = company == "MTN",
-                                onClick = { company = "MTN" },
-                                label = { Text("MTN") }
-                            )
+                Card(shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(2.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Text("شركة الاتصالات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = company == "سيرياتيل", onClick = { company = "سيرياتيل"; chosen = null }, label = { Text("سيرياتيل") })
+                            FilterChip(selected = company == "MTN", onClick = { company = "MTN"; chosen = null }, label = { Text("MTN") })
                         }
+                        HorizontalDivider()
+                        Text("رقم الزبون", fontWeight = FontWeight.Bold)
                         OutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it.filter(Char::isDigit).take(10) },
@@ -126,116 +114,119 @@ private fun UnitsScreen() {
                             placeholder = { Text("09xxxxxxxx") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            supportingText = {
-                                if (phone.isNotEmpty() && !phoneValid) Text("أدخل رقم صحيح يبدأ بـ 09 ويتكون من 10 أرقام")
-                            }
+                            supportingText = { if (phone.isNotEmpty() && !valid) Text("تأكد من الرقم: 10 أرقام ويبدأ بـ 09") }
                         )
-                        OutlinedTextField(
-                            value = amountText,
-                            onValueChange = { amountText = it.filter(Char::isDigit).take(12) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("مبلغ الوحدات بالليرة السورية") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        HorizontalDivider()
-                        SummaryLine("الشركة", company)
-                        SummaryLine("المبلغ", "${moneyFormat(amount)} ل.س")
-                        SummaryLine("العمولة (2%)", "${moneyFormat(commission)} ل.س")
-                        SummaryLine("الإجمالي", "${moneyFormat(amount + commission)} ل.س", emphasized = true)
-                        Button(
-                            onClick = { showConfirmation = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = phoneValid && amountValid
-                        ) {
-                            Text("متابعة وتأكيد البيع")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("فئات الوحدات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Text("${{options.size} فئة", color = MaterialTheme.colorScheme.primary)
                         }
-                        Text(
-                            "الوضع التجريبي: لن يتم إرسال شحن حقيقي أو تنفيذ USSD.",
-                            color = MaterialTheme.colorScheme.tertiary,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(options) { d ->
+                                FilterChip(selected = chosen == d, onClick = { chosen = d }, label = { Text(d.category.toString()) })
+                            }
+                        }
+                        chosen?.let { d ->
+                            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    PriceLine("فئة الوحدات", d.category.toString())
+                                    PriceLine("السعر", fmt(d.price), true)
+                                }
+                            }
+                        } ?: Text("اختر فئة الوحدات من القائمة", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(
+                            onClick = { confirm = true },
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            enabled = valid && chosen != null,
+                            shape = RoundedCornerShape(16.dp)
+                        ) { Text("متابعة لتنفيذ الشحن", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        Text("سيتم فتح شاشة الاتصال بالكود لتراجعه وتضغط اتصال بنفسك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             item {
-                Text("سجل مبيعات الوحدات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("عدد العمليات: ${sales.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (sales.isEmpty()) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                        Text("ما في عمليات مسجلة لحد الآن", modifier = Modifier.fillMaxWidth().padding(20.dp), textAlign = TextAlign.Center)
-                    }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("سجل العمليات", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("${{history.size} عملية", color = MaterialTheme.colorScheme.primary)
                 }
+            }
+            if (history.isEmpty()) {
+                item { Card { Text("لا توجد عمليات مسجلة بعد", Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) } }
             } else {
-                items(sales.asReversed()) { sale ->
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(sale.company, fontWeight = FontWeight.Bold)
-                                Text("تجريبية", color = MaterialTheme.colorScheme.tertiary)
-                            }
-                            Text("الرقم: ${sale.phone}")
-                            Text("المبلغ: ${moneyFormat(sale.amount)} ل.س")
-                            Text("العمولة: ${moneyFormat(sale.commission)} ل.س")
+                items(history) { sale ->
+                    Card(shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(sale.company, fontWeight = FontWeight.Bold)
+                            Text("الرقم: ${{sale.phone}")
+                            Text("الفئة: ${{sale.category}  •  السعر: ${{fmt(sale.price)}")
                             Text(sale.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
-            item { Spacer(Modifier.height(20.dp)) }
         }
     }
 
-    if (showConfirmation) {
+    if (confirm) {
         AlertDialog(
-            onDismissRequest = { showConfirmation = false },
-            title = { Text("تأكيد بيع الوحدات") },
+            onDismissRequest = { confirm = false; pin = "" },
+            title = { Text("تأكيد الشحن") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    SummaryLine("الشركة", company)
-                    SummaryLine("رقم المستلم", phone)
-                    SummaryLine("المبلغ", "${moneyFormat(amount)} ل.س")
-                    SummaryLine("العمولة", "${moneyFormat(commission)} ل.س")
-                    SummaryLine("الإجمالي", "${moneyFormat(amount + commission)} ل.س", true)
-                    Text("هذه عملية تجريبية ولن يتم شحن الرصيد فعلياً.")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    PriceLine("الشركة", company)
+                    PriceLine("رقم الزبون", phone)
+                    PriceLine("الفئة", chosen?.category?.toString() ?: "-")
+                    PriceLine("السعر", chosen?.let { fmt(it.price) } ?: "-")
+                    Text("أدخل رمز الموزّع لهذه العملية فقط. لن يتم حفظه.")
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(16) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("PIN الموزّع") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                    )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val time = java.text.SimpleDateFormat("yyyy/MM/dd - HH:mm", java.util.Locale("ar")).format(java.util.Date())
-                    sales.add(UnitSale(company, phone, amount, commission, time))
-                    showConfirmation = false
-                    message = "تم تسجيل العملية كتجريبية فقط. لم يتم شحن الرصيد."
-                    phone = ""
-                    amountText = ""
-                }) { Text("تسجيل تجريبي") }
+                Button(enabled = pin.isNotBlank() && chosen != null, onClick = {
+                    val d = chosen ?: return@Button
+                    val code = if (company == "سيرياتيل") {
+                        "*150*1*$pin*1*${{d.category}*$phone*$phone#"
+                    } else {
+                        "*150*$pin*$phone*${{d.category}#"
+                    }
+                    val dialUri = Uri.parse("tel:" + Uri.encode(code, "*"))
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, dialUri))
+                        val stamp = java.text.SimpleDateFormat("yyyy/MM/dd - HH:mm", java.util.Locale("ar")).format(java.util.Date())
+                        history.add(0, Sale(company, phone, d.category, d.price, stamp))
+                        info = "تم فتح شاشة الاتصال بالكود. راجع الرقم والفئة ثم اضغط اتصال. لا تعتبر العملية ناجحة إلا بعد ظهور تأكيد من الشركة."
+                    } catch (e: Exception) {
+                        info = "تعذّر فتح شاشة الاتصال: ${{e.message ?: "غير معروف"}"
+                    }
+                    confirm = false
+                    pin = ""
+                }) { Text("فتح كود الشحن") }
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirmation = false }) { Text("رجوع") }
-            }
+            dismissButton = { TextButton(onClick = { confirm = false; pin = "" }) { Text("إلغاء") } }
         )
     }
 
-    message?.let {
+    info?.let { message ->
         AlertDialog(
-            onDismissRequest = { message = null },
-            title = { Text("تم التسجيل") },
-            text = { Text(it) },
-            confirmButton = { TextButton(onClick = { message = null }) { Text("حسناً") } }
+            onDismissRequest = { info = null },
+            title = { Text("تنبيه") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { info = null }) { Text("حسناً") } }
         )
     }
 }
 
 @Composable
-private fun SummaryLine(label: String, value: String, emphasized: Boolean = false) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal)
-        Text(value, fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium)
+private fun PriceLine(label: String, value: String, strong: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal)
+        Text(value, fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium)
     }
 }
