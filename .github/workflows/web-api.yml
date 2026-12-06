@@ -55,3 +55,13 @@ jobs:
       - name: Build API
         working-directory: server
         run: npm run build
+
+  docker:
+    name: Build production Docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t kazia-api:ci ./server
+      - name: Build web image
+        run: docker build -t kazia-web:ci ./web
