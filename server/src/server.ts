@@ -200,7 +200,11 @@ app.patch("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (req
     return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
   }
   try {
-    return await prisma.service.update({ where: { id: params.data.id }, data: { ...parsed.data, ...(parsed.data.denominations === null ? { denominations: Prisma.DbNull } : {}) } });
+    const { denominations, ...serviceData } = parsed.data;
+    return await prisma.service.update({
+      where: { id: params.data.id },
+      data: { ...serviceData, ...(denominations === null ? { denominations: Prisma.DbNull } : denominations !== undefined ? { denominations } : {}) },
+    });
   } catch (error) {
     if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الخدمة غير موجودة" });
     throw error;
