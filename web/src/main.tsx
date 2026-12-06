@@ -75,6 +75,7 @@ function App() {
   }
 
   React.useEffect(() => { if (tab === "admin" && token) void loadAdmin(); }, [tab, token]);
+  React.useEffect(() => { if (tab === "admin" && token && adminSection === "reports") void loadFinancialReport(); }, [tab, token, adminSection]);
 
   function openNewService() {
     setEditingService(null); setServiceEditorOpen(true);
