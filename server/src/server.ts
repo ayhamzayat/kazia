@@ -138,7 +138,7 @@ app.get("/api/v1/wallet/transactions", { preHandler: authenticate }, async (requ
 
 app.post("/api/v1/wallet/transfers", { preHandler: authenticate }, async (request, reply) => {
   const schema = z.object({
-    recipientPhone: z.string().regex(/^09\\d{8}$/),
+    recipientPhone: z.string().regex(/^09\d{8}$/),
     amount: z.number().finite().positive().max(100000000000),
     idempotencyKey: z.string().min(12).max(100),
     description: z.string().trim().max(250).optional(),
@@ -231,7 +231,7 @@ app.get("/api/v1/admin/ledger", { preHandler: requireAdmin }, async (request) =>
   const query = z.object({
     userId: z.string().optional(),
     direction: z.enum(["CREDIT", "DEBIT"]).optional(),
-    type: z.enum(["ADMIN_ADJUSTMENT", "TRANSFER"]).optional(),
+    type: z.enum(["ADMIN_ADJUSTMENT", "TRANSFER", "COMMISSION"]).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(100),
   }).parse(request.query);
   return prisma.ledgerEntry.findMany({
@@ -381,6 +381,11 @@ app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (reques
   const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional(), commissionRate: z.number().min(0).max(100).optional() }).strict().safeParse(request.body);
   if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
   if (params.data.id === request.authUser!.sub && body.data.isActive === false) return reply.code(400).send({ error: "لا يمكنك تعطيل حسابك الحالي" });
+  if (body.data.commissionRate !== undefined) {
+    const target = await prisma.user.findUnique({ where: { id: params.data.id }, select: { role: true } });
+    if (!target) return reply.code(404).send({ error: "المستخدم غير موجود" });
+    if ((body.data.role ?? target.role) !== UserRole.AGENT) return reply.code(400).send({ error: "يمكن تحديد العمولة لحساب الوكيل فقط" });
+  }
   try {
     return await prisma.user.update({
       where: { id: params.data.id },
