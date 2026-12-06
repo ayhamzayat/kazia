@@ -10,7 +10,7 @@ import { PrismaClient, Prisma, UserRole, OrderStatus } from "@prisma/client";
 
 const nodeEnv = process.env.NODE_ENV ?? "development";
 const jwtSecret = process.env.JWT_SECRET ?? "";
-if (nodeEnv === "production" && jwtSecret.length < 32) {
+if (nodeEnv === "production" && (jwtSecret.length < 32 || /replace-with|change-this|development-only/i.test(jwtSecret))) {
   throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production.");
 }
 if (nodeEnv !== "production" && !jwtSecret) {
