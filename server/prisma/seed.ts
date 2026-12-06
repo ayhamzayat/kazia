@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { PrismaClient, UserRole } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
@@ -15,6 +16,30 @@ async function main() {
       create: service,
     });
   }
+
+  const adminPhone = process.env.ADMIN_PHONE;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (adminPhone && adminPassword) {
+    if (!/^09\\d{8}$/.test(adminPhone) || adminPassword.length < 12) {
+      throw new Error("ADMIN_PHONE must be a Syrian mobile number and ADMIN_PASSWORD must be at least 12 characters.");
+    }
+    const passwordHash = await bcrypt.hash(adminPassword, 12);
+    await prisma.user.upsert({
+      where: { phone: adminPhone },
+      update: { name: "مدير كازية", role: UserRole.ADMIN, passwordHash, isActive: true },
+      create: {
+        name: "مدير كازية",
+        phone: adminPhone,
+        passwordHash,
+        role: UserRole.ADMIN,
+        wallet: { create: { currency: "SYP" } },
+      },
+    });
+    console.log("Admin account configured from environment.");
+  } else {
+    console.log("Admin account not created: set ADMIN_PHONE and ADMIN_PASSWORD to bootstrap it.");
+  }
+
   console.log("Kazia starter services seeded (disabled until provider setup).");
 }
 
