@@ -26,7 +26,13 @@ function App() {
   const [users, setUsers] = React.useState<User[]>([]);
   const [orders, setOrders] = React.useState<Order[]>([]);
   const [adminServices, setAdminServices] = React.useState<Service[]>([]);
-  const [adminSection, setAdminSection] = React.useState<"overview" | "services" | "users" | "orders">("overview");
+  const [ledger, setLedger] = React.useState<LedgerEntry[]>([]);
+  const [ledgerSummary, setLedgerSummary] = React.useState<LedgerSummary | null>(null);
+  const [walletTarget, setWalletTarget] = React.useState<User | null>(null);
+  const [walletDirection, setWalletDirection] = React.useState<"CREDIT" | "DEBIT">("CREDIT");
+  const [walletAmount, setWalletAmount] = React.useState("");
+  const [walletDescription, setWalletDescription] = React.useState("");
+  const [adminSection, setAdminSection] = React.useState<"overview" | "services" | "users" | "orders" | "ledger">("overview");
   const [editingService, setEditingService] = React.useState<Service | null>(null);
   const [serviceEditorOpen, setServiceEditorOpen] = React.useState(false);
   const [serviceForm, setServiceForm] = React.useState({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
