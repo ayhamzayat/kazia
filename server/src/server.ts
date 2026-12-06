@@ -32,7 +32,7 @@ async function authenticate(request: FastifyRequest) {
   try {
     request.authUser = await request.jwtVerify<AuthUser>();
   } catch {
-    throw app.httpErrors?.unauthorized?.() ?? new Error("UNAUTHORIZED");
+    throw new Error("UNAUTHORIZED");
   }
 }
 
