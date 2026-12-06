@@ -58,3 +58,12 @@ All financial movements are internal Kazia wallet operations. They do not execut
 - `GET /api/v1/admin/ledger/summary` — ADMIN-only aggregate credits, debits, and current wallet balances.
 
 Every balance change and its ledger entry are committed in one serializable database transaction. Ledger rows are append-only at the application API level; never edit or delete them to correct a balance. Use a new compensating adjustment with a clear description. Reuse of an idempotency key is rejected to prevent duplicate movements.
+
+
+## Agent commissions and financial reports
+
+- `PATCH /api/v1/admin/users/:id` accepts `commissionRate` (0–100 percent); it is configurable for agent accounts and stored as a percentage of order gross profit.
+- `GET /api/v1/admin/commissions` lists recorded commissions; optional `agentId`, `from`, `to`, `limit`.
+- `GET /api/v1/admin/reports/financial?period=day|month&from=ISO&to=ISO` returns successful-order sales, recorded cost, gross profit, commissions, and net profit. Defaults to the last 30 days.
+- `POST /api/v1/internal/orders/:id/settle` is a private provider callback protected by `PROVIDER_WEBHOOK_SECRET`; it accepts only provider-reported `SUCCESS` or `FAILED`. Successful agent orders calculate commission as `max(sellPrice - costPrice, 0) * commissionRate / 100`, credit the agent wallet, and write a commission ledger entry in the same transaction. This endpoint remains disabled (503) until the secret and authorized provider integration are configured.
+- Service `costPrice` and order `costPrice` are wholesale-cost snapshots used for margin reporting. Configure costs before real order processing; historical orders default to zero cost.
