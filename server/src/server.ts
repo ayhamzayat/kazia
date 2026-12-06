@@ -6,7 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { PrismaClient, UserRole } from "@prisma/client";
+import { PrismaClient, UserRole, OrderStatus } from "@prisma/client";
 
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true, trustProxy: true });
@@ -149,6 +149,137 @@ app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
     prisma.order.count({ where: { status: "SUCCESS" } }),
   ]);
   return { users, services, orders, successfulOrders };
+});
+
+// Admin service catalogue management
+app.get("/api/v1/admin/services", { preHandler: requireAdmin }, async () => {
+  return prisma.service.findMany({ orderBy: [{ provider: "asc" }, { name: "asc" }] });
+});
+
+app.post("/api/v1/admin/services", { preHandler: requireAdmin }, async (request, reply) => {
+  const schema = z.object({
+    code: z.string().trim().min(2).max(40).regex(/^[A-Z0-9_]+$/),
+    name: z.string().trim().min(2).max(100),
+    description: z.string().max(500).optional().nullable(),
+    category: z.string().trim().min(2).max(60),
+    provider: z.enum(["MTN", "SYRIATEL"]),
+    isActive: z.boolean().default(false),
+    requiresPhone: z.boolean().default(true),
+    price: z.number().nonnegative().max(100000000).default(0),
+    denominations: z.array(z.number().positive()).max(100).optional(),
+  });
+  const parsed = schema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "بيانات الخدمة غير صحيحة", details: parsed.error.flatten() });
+  const data = parsed.data;
+  try {
+    const service = await prisma.service.create({ data: {
+      ...data,
+      denominations: data.denominations,
+    } });
+    return reply.code(201).send(service);
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") return reply.code(409).send({ error: "رمز الخدمة مستخدم مسبقاً" });
+    throw error;
+  }
+});
+
+app.patch("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  const schema = z.object({
+    name: z.string().trim().min(2).max(100).optional(),
+    description: z.string().max(500).nullable().optional(),
+    category: z.string().trim().min(2).max(60).optional(),
+    provider: z.enum(["MTN", "SYRIATEL"]).optional(),
+    isActive: z.boolean().optional(),
+    requiresPhone: z.boolean().optional(),
+    price: z.number().nonnegative().max(100000000).optional(),
+    denominations: z.array(z.number().positive()).max(100).nullable().optional(),
+  });
+  const parsed = schema.safeParse(request.body);
+  if (!params.success || !parsed.success || Object.keys(parsed.data).length === 0) {
+    return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
+  }
+  try {
+    return await prisma.service.update({ where: { id: params.data.id }, data: parsed.data });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الخدمة غير موجودة" });
+    throw error;
+  }
+});
+
+app.delete("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "معرّف الخدمة غير صحيح" });
+  try {
+    await prisma.service.update({ where: { id: params.data.id }, data: { isActive: false } });
+    return { success: true, message: "تم إيقاف الخدمة. احتفظنا بسجل الطلبات المرتبطة بها." };
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الخدمة غير موجودة" });
+    throw error;
+  }
+});
+
+// Admin customer and agent management
+app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => {
+  const query = z.object({ q: z.string().max(80).optional(), role: z.nativeEnum(UserRole).optional() }).parse(request.query);
+  return prisma.user.findMany({
+    where: {
+      ...(query.role ? { role: query.role } : {}),
+      ...(query.q ? { OR: [{ name: { contains: query.q } }, { phone: { contains: query.q } }] } : {}),
+    },
+    select: { id: true, name: true, phone: true, role: true, isActive: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+});
+
+app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional() }).strict().safeParse(request.body);
+  if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
+  if (params.data.id === request.authUser!.sub && body.data.isActive === false) return reply.code(400).send({ error: "لا يمكنك تعطيل حسابك الحالي" });
+  try {
+    return await prisma.user.update({
+      where: { id: params.data.id },
+      data: body.data,
+      select: { id: true, name: true, phone: true, role: true, isActive: true },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "المستخدم غير موجود" });
+    throw error;
+  }
+});
+
+// Admin order monitoring and manual status review. This does not execute or claim a top-up.
+app.get("/api/v1/admin/orders", { preHandler: requireAdmin }, async (request) => {
+  const query = z.object({ status: z.nativeEnum(OrderStatus).optional() }).parse(request.query);
+  return prisma.order.findMany({
+    where: query.status ? { status: query.status } : {},
+    include: {
+      user: { select: { name: true, phone: true } },
+      service: { select: { name: true, provider: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+});
+
+app.patch("/api/v1/admin/orders/:id", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  const body = z.object({
+    status: z.enum(["PENDING", "PROCESSING", "FAILED"]),
+    failureReason: z.string().max(500).optional().nullable(),
+  }).safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "بيانات تحديث الطلب غير صحيحة" });
+  try {
+    return await prisma.order.update({
+      where: { id: params.data.id },
+      data: { status: body.data.status, failureReason: body.data.failureReason },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الطلب غير موجود" });
+    throw error;
+  }
 });
 
 app.setErrorHandler((error, _request, reply) => {
