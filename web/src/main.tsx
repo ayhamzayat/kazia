@@ -66,11 +66,11 @@ function App() {
   React.useEffect(() => { if (tab === "admin" && token) void loadAdmin(); }, [tab, token]);
 
   function openNewService() {
-    setEditingService(null);
+    setEditingService(null); setServiceEditorOpen(true);
     setServiceForm({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
   }
   function openEditService(s: Service) {
-    setEditingService(s);
+    setEditingService(s); setServiceEditorOpen(true);
     setServiceForm({ code: s.code, name: s.name, category: s.category, provider: s.provider, description: s.description || "", price: String(s.price), isActive: s.isActive, requiresPhone: s.requiresPhone, denominations: Array.isArray(s.denominations) ? s.denominations.join(",") : "" });
   }
   async function saveService(e: React.FormEvent) {
