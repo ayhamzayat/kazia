@@ -674,9 +674,41 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(500).send({ error: "حدث خطأ داخلي" });
 });
 
+async function bootstrapAdmin() {
+  const phone = process.env.ADMIN_PHONE;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!phone && !password) {
+    app.log.warn("ADMIN_PHONE and ADMIN_PASSWORD are not set; no administrator bootstrap was performed.");
+    return;
+  }
+  if (!phone || !/^09\\d{8}$/.test(phone) || !password || password.length < 12) {
+    throw new Error("Set a valid ADMIN_PHONE (09xxxxxxxx) and ADMIN_PASSWORD (at least 12 characters) together.");
+  }
+  const existing = await prisma.user.findUnique({ where: { phone } });
+  if (existing) {
+    if (existing.role !== UserRole.ADMIN) {
+      throw new Error("ADMIN_PHONE already belongs to a non-admin account. Choose a dedicated administrator phone.");
+    }
+    app.log.info("Configured administrator account already exists.");
+    return;
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  await prisma.user.create({
+    data: {
+      name: "مدير كازية",
+      phone,
+      passwordHash,
+      role: UserRole.ADMIN,
+      wallet: { create: { currency: "SYP" } },
+    },
+  });
+  app.log.info("Initial administrator account created from environment configuration.");
+}
+
 const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? "0.0.0.0";
 try {
+  await bootstrapAdmin();
   await app.listen({ port, host });
 } catch (error) {
   app.log.error(error);
