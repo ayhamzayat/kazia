@@ -73,3 +73,10 @@ Every balance change and its ledger entry are committed in one serializable data
 
 - `PATCH /api/v1/admin/users/:id` also accepts `agentId` (an active AGENT account) to assign a customer to an agent, or `null` to unassign.
 - Commissions are credited to the assigned agent when that customer's order is confirmed successful by the authorized provider callback. Orders placed by an agent account itself also earn commission for that agent.
+
+
+### Agent account statements
+
+- `GET /api/v1/agent/statement` — authenticated AGENT-only statement for the signed-in agent. Optional query: `from`, `to` (ISO dates), and `limit` (1–200). Returns agent profile, assigned-customer count, current wallet balance, commission totals, commission history, and matching commission ledger entries.
+- `GET /api/v1/admin/agents/:id/statement` — ADMIN-only version of the same statement for a selected agent; supports the same filters.
+- These endpoints are read-only and use the commission records and immutable wallet ledger. Commission amounts are credited to the agent wallet when a provider callback confirms a successful order; this is not an unpaid-liability or cash-settlement workflow. Wallet balance can also reflect other ledger movements.
