@@ -384,7 +384,7 @@ app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (reques
   if (body.data.agentId !== undefined && body.data.agentId !== null) {
     const [target, agent] = await Promise.all([
       prisma.user.findUnique({ where: { id: params.data.id }, select: { role: true } }),
-      prisma.user.findUnique({ where: { id: body.data.agentId }, select: { role: true, isActive: true } }),
+      prisma.user.findUnique({ where: { id: body.data.agentId }, select: { id: true, role: true, isActive: true } }),
     ]);
     if (!target || target.role !== UserRole.CUSTOMER || (body.data.role && body.data.role !== UserRole.CUSTOMER)) {
       return reply.code(400).send({ error: "يمكن ربط الوكيل بحساب زبون فقط" });
@@ -480,15 +480,16 @@ app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
           failureReason: body.data.status === "FAILED" ? (body.data.failureReason ?? "Provider reported failure") : null,
         },
       });
-      if (body.data.status !== "SUCCESS" || order.user.role !== "AGENT" || !order.user.wallet) {
+      const commissionAgent = order.user.role === "AGENT" ? order.user : order.user.agent;
+      if (body.data.status !== "SUCCESS" || !commissionAgent || !commissionAgent.wallet) {
         return { order: updated, commission: null, alreadySettled: false };
       }
       const profit = Prisma.Decimal.max(new Prisma.Decimal(0), order.sellPrice.sub(order.costPrice));
-      const rate = order.user.commissionRate;
+      const rate = commissionAgent.commissionRate;
       const commissionAmount = profit.mul(rate).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
       if (commissionAmount.lte(0)) return { order: updated, commission: null, alreadySettled: false };
       const walletUpdate = await tx.wallet.update({
-        where: { id: order.user.wallet.id },
+        where: { id: commissionAgent.wallet.id },
         data: { balance: { increment: commissionAmount } },
         select: { balance: true },
       });
@@ -497,7 +498,7 @@ app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
       });
       await tx.ledgerEntry.create({
         data: {
-          walletId: order.user.wallet.id,
+          walletId: commissionAgent.wallet.id,
           direction: "CREDIT",
           type: "COMMISSION",
           amount: commissionAmount,
