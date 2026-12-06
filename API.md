@@ -24,3 +24,24 @@ All request and response bodies use JSON. Authenticated endpoints require:
 Kazia owns its catalog, pricing, users, wallets, orders, and API. The provider adapter contract is internal and network-oriented (MTN / SYRIATEL), with no dependency on a third-party reseller platform.
 
 Live top-ups remain disabled until a direct, authorized carrier or distributor integration is implemented and tested. Never mark an order successful based only on an HTTP request being accepted; confirm the provider result and reconcile pending orders. Never store provider credentials in Android or browser code.
+
+
+## Admin API (ADMIN role required)
+
+All admin endpoints require `Authorization: Bearer <token>`.
+
+### Services
+- `GET /api/v1/admin/services` — list all services, including disabled ones.
+- `POST /api/v1/admin/services` — create a service. Required: `code`, `name`, `category`, `provider` (`MTN` or `SYRIATEL`). Optional: `description`, `isActive`, `requiresPhone`, `price`, `denominations`.
+- `PATCH /api/v1/admin/services/:id` — update service fields.
+- `DELETE /api/v1/admin/services/:id` — safely disable a service; historical orders are retained.
+
+### Users and agents
+- `GET /api/v1/admin/users?q=<name-or-phone>&role=AGENT` — list users, optionally filtered by role or search text.
+- `PATCH /api/v1/admin/users/:id` — update `role` (`CUSTOMER`, `AGENT`, `ADMIN`) and/or `isActive`.
+
+### Orders
+- `GET /api/v1/admin/orders?status=PENDING` — list orders, optionally filtered by status.
+- `PATCH /api/v1/admin/orders/:id` — review a request by setting `PENDING`, `PROCESSING`, or `FAILED`, with optional `failureReason`.
+
+These management endpoints do not perform telecom top-ups and do not mark an order as successful. Live fulfillment remains disabled until a direct, authorized operator/distributor integration is configured and verified.
