@@ -79,7 +79,7 @@ function App() {
 
   function openNewService() {
     setEditingService(null); setServiceEditorOpen(true);
-    setServiceForm({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
+    setServiceForm({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", costPrice: "0", isActive: false, requiresPhone: true, denominations: "" });
   }
   function openEditService(s: Service) {
     setEditingService(s); setServiceEditorOpen(true);
