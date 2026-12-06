@@ -46,3 +46,33 @@
 3. بناء تكاملات مباشرة ومصرّح بها مع MTN وسيرياتيل.
 4. ربط Android بواجهات Kazia API وإزالة USSD بعد نجاح التكامل.
 5. إضافة الاختبارات وسجل التدقيق والنسخ الاحتياطي ومراقبة العمليات قبل الإطلاق.
+
+## GitHub Codespaces
+
+The Vite development server listens on `0.0.0.0:5173`. In Codespaces, open port 5173 from the Ports panel. The Vite config proxies `/api/*` and `/health` to the API at `127.0.0.1:8080`, so the browser can use the same Codespaces origin without hard-coding `localhost` in client requests.
+
+Run the API in a second terminal:
+
+```bash
+cd /workspaces/kazia/server
+cp .env.example .env
+# Set DATABASE_URL to your reachable PostgreSQL instance.
+# Set a unique JWT_SECRET and a strong ADMIN_PASSWORD before starting.
+npm install
+npx prisma generate
+npx prisma db push
+npm run db:seed
+npm run dev
+```
+
+Run the web app in the first terminal:
+
+```bash
+cd /workspaces/kazia/web
+npm install
+npm run dev
+```
+
+The repository workflow `.github/workflows/web-api.yml` checks the web production build and API TypeScript build on relevant pushes and pull requests.
+
+**Production readiness:** live MTN/Syriatel fulfillment is intentionally disabled until an authorized provider integration and credentials are supplied and verified. Do not use development credentials or demo wallet balances with real customers. Configure HTTPS, production secrets, managed PostgreSQL backups, monitoring, and operational reconciliation before launch.
