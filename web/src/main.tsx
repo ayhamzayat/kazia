@@ -2,33 +2,124 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./style.css";
 
+const API = ((import.meta as any).env.VITE_API_URL || "http://localhost:8080").replace(/\/$/, "");
+type User = { id: string; name: string; phone: string; role: string; isActive: boolean; wallet?: { balance: string; currency: string } };
+type Service = { id: string; code: string; name: string; description?: string | null; category: string; provider: string; isActive: boolean; requiresPhone: boolean; price: string | number; denominations?: number[] | null };
+type Order = { id: string; recipient: string; amount: string; sellPrice: string; status: string; createdAt: string; failureReason?: string | null; user: { name: string; phone: string }; service: { name: string; provider: string } };
+type Overview = { users: number; services: number; orders: number; successfulOrders: number };
+
 function App() {
   const [tab, setTab] = React.useState<"store" | "admin">("store");
+  const [apiStatus, setApiStatus] = React.useState("جارٍ فحص الخادم...");
+  const [services, setServices] = React.useState<Service[]>([]);
   const [phone, setPhone] = React.useState("");
   const [network, setNetwork] = React.useState("");
-  const [status, setStatus] = React.useState("هذه نسخة تأسيسية للمنصة. الشحن الحقيقي غير مفعّل قبل ربط مزوّد معتمد.");
-  const [apiStatus, setApiStatus] = React.useState("جارٍ فحص الخادم...");
+  const [token, setToken] = React.useState(() => sessionStorage.getItem("kazia_admin_token") || "");
+  const [adminUser, setAdminUser] = React.useState<User | null>(null);
+  const [loginPhone, setLoginPhone] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [overview, setOverview] = React.useState<Overview | null>(null);
+  const [users, setUsers] = React.useState<User[]>([]);
+  const [orders, setOrders] = React.useState<Order[]>([]);
+  const [adminServices, setAdminServices] = React.useState<Service[]>([]);
+  const [adminSection, setAdminSection] = React.useState<"overview" | "services" | "users" | "orders">("overview");
+  const [editingService, setEditingService] = React.useState<Service | null>(null);
+  const [serviceForm, setServiceForm] = React.useState({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
+
   React.useEffect(() => {
-    fetch(`${(import.meta as any).env.VITE_API_URL || "http://localhost:8080"}/health`)
-      .then(r => r.json()).then(data => setApiStatus(data.liveTopupsEnabled ? "بوابة الشحن متصلة" : "الخادم يعمل — بوابة الشحن غير مفعّلة"))
-      .catch(() => setApiStatus("الخادم غير متصل حالياً"));
+    fetch(API + "/health").then(r => r.json()).then(d => setApiStatus(d.liveTopupsEnabled ? "الخادم متصل" : "الخادم متصل · الشحن المباشر متوقف بأمان")).catch(() => setApiStatus("الخادم غير متصل"));
+    fetch(API + "/api/v1/services").then(r => r.ok ? r.json() : []).then(setServices).catch(() => setServices([]));
   }, []);
+
+  async function api(path: string, init: RequestInit = {}) {
+    const response = await fetch(API + path, { ...init, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}), ...(init.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || "تعذر تنفيذ الطلب");
+    return data;
+  }
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault(); setError("");
+    try {
+      const result = await api("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ phone: loginPhone, password }) });
+      if (result.user.role !== "ADMIN") throw new Error("هذا الحساب ليس حساب مدير.");
+      sessionStorage.setItem("kazia_admin_token", result.token); setToken(result.token); setAdminUser(result.user); setPassword(""); setNotice("أهلاً بك في مركز تحكم كازية");
+    } catch (e) { setError(e instanceof Error ? e.message : "فشل تسجيل الدخول"); }
+  }
+
+  async function loadAdmin() {
+    try {
+      const [me, stats, svc, usr, ord] = await Promise.all([
+        api("/api/v1/me"), api("/api/v1/admin/overview"), api("/api/v1/admin/services"), api("/api/v1/admin/users"), api("/api/v1/admin/orders")
+      ]);
+      if (me.role !== "ADMIN") throw new Error("الحساب لا يملك صلاحية المدير");
+      setAdminUser(me); setOverview(stats); setAdminServices(svc); setUsers(usr); setOrders(ord); setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تحميل بيانات الإدارة");
+      if (String(e).includes("تسجيل الدخول") || String(e).includes("مصرح")) { sessionStorage.removeItem("kazia_admin_token"); setToken(""); setAdminUser(null); }
+    }
+  }
+
+  React.useEffect(() => { if (tab === "admin" && token) void loadAdmin(); }, [tab, token]);
+
+  function openNewService() {
+    setEditingService(null);
+    setServiceForm({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
+  }
+  function openEditService(s: Service) {
+    setEditingService(s);
+    setServiceForm({ code: s.code, name: s.name, category: s.category, provider: s.provider, description: s.description || "", price: String(s.price), isActive: s.isActive, requiresPhone: s.requiresPhone, denominations: Array.isArray(s.denominations) ? s.denominations.join(",") : "" });
+  }
+  async function saveService(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setNotice("");
+    const payload = { ...(editingService ? {} : { code: serviceForm.code.trim() }), name: serviceForm.name.trim(), category: serviceForm.category.trim(), provider: serviceForm.provider, description: serviceForm.description, price: Number(serviceForm.price), isActive: serviceForm.isActive, requiresPhone: serviceForm.requiresPhone, denominations: serviceForm.denominations.trim() ? serviceForm.denominations.split(",").map(x => Number(x.trim())).filter(Number.isFinite) : null };
+    try {
+      await api(editingService ? "/api/v1/admin/services/" + editingService.id : "/api/v1/admin/services", { method: editingService ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      setNotice(editingService ? "تم تحديث الخدمة" : "تمت إضافة الخدمة"); setEditingService(null); await loadAdmin();
+    } catch (e) { setError(e instanceof Error ? e.message : "تعذر حفظ الخدمة"); }
+  }
+  async function disableService(s: Service) {
+    if (!confirm("إيقاف الخدمة " + s.name + "؟")) return;
+    try { await api("/api/v1/admin/services/" + s.id, { method: "DELETE" }); setNotice("تم إيقاف الخدمة"); await loadAdmin(); }
+    catch (e) { setError(e instanceof Error ? e.message : "تعذر إيقاف الخدمة"); }
+  }
+  async function updateUser(u: User, changes: { role?: string; isActive?: boolean }) {
+    try { await api("/api/v1/admin/users/" + u.id, { method: "PATCH", body: JSON.stringify(changes) }); setNotice("تم تحديث حساب المستخدم"); await loadAdmin(); }
+    catch (e) { setError(e instanceof Error ? e.message : "تعذر تحديث المستخدم"); }
+  }
+  async function updateOrder(o: Order, status: string) {
+    try { await api("/api/v1/admin/orders/" + o.id, { method: "PATCH", body: JSON.stringify({ status, failureReason: status === "FAILED" ? "تم الرفض من لوحة الإدارة" : null }) }); setNotice("تم تحديث حالة الطلب"); await loadAdmin(); }
+    catch (e) { setError(e instanceof Error ? e.message : "تعذر تحديث الطلب"); }
+  }
+  function logout() { sessionStorage.removeItem("kazia_admin_token"); setToken(""); setAdminUser(null); setOverview(null); setNotice("تم تسجيل الخروج"); }
   function detect(value: string) {
     setPhone(value);
     const prefix = value.slice(0, 3);
-    setNetwork(["093", "098", "099", "090"].includes(prefix) ? "سيرياتيل" :
-      ["094", "095", "096"].includes(prefix) ? "MTN" : "");
+    setNetwork(["093", "098", "099", "090"].includes(prefix) ? "سيرياتيل" : ["094", "095", "096"].includes(prefix) ? "MTN" : "");
   }
-  return <div className="app-shell">
+
+  return <div className="app-shell" dir="rtl">
     <header className="topbar"><a className="brand" href="#"><span className="brand-mark">ك</span><span>كازية<small>منصتك للخدمات الرقمية</small></span></a><nav><button className={tab==="store"?"active":""} onClick={()=>setTab("store")}>المتجر</button><button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>لوحة الإدارة</button></nav><span className="online"><i/> {apiStatus}</span></header>
     {tab === "store" ? <main>
       <section className="hero"><div><span className="eyebrow">منصة الشحن والخدمات الرقمية</span><h1>كل خدماتك الرقمية<br/><em>بمكان واحد.</em></h1><p>اشحن رصيدك، تابع طلباتك، وأدر محفظتك من تجربة واحدة سهلة وآمنة.</p><a className="primary" href="#services">استكشف الخدمات <b>←</b></a></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="phone-card"><div className="phone-head"><span>محفظة كازية</span><b>•••</b></div><small>الرصيد المتاح</small><strong>— — —</strong><div className="fake-bars"><i/><i/><i/><i/></div><div className="phone-foot"><span>خدماتك</span><span>الطلبات</span><span>المحفظة</span></div></div></div></section>
-      <section className="status-banner"><span className="status-icon">i</span><div><b>المنصة قيد التجهيز</b><p>{status}</p></div></section>
-      <section id="services" className="section"><div className="section-heading"><div><span className="eyebrow">ابدأ من هنا</span><h2>خدمات الاتصالات</h2></div><span className="muted">سيتم تفعيل الخدمات بعد ربط مزود الشحن</span></div>
-        <div className="service-grid"><article className="service-card"><div className="service-logo sy">S</div><h3>سيرياتيل</h3><p>شحن وحدات وباقات سيرياتيل</p><span className="pill">قريباً</span></article><article className="service-card"><div className="service-logo mtn">M</div><h3>MTN</h3><p>شحن وحدات وباقات MTN</p><span className="pill">قريباً</span></article><article className="service-card"><div className="service-logo wallet">◈</div><h3>المحفظة</h3><p>إدارة رصيدك وحركات حسابك</p><span className="pill">قريباً</span></article></div>
+      <section className="status-banner"><span className="status-icon">i</span><div><b>المنصة قيد التجهيز</b><p>كتالوج الخدمات يعرض الخدمات المفعّلة إدارياً. تنفيذ الشحن الحقيقي متوقف إلى حين تأمين قناة تنفيذ رسمية ومصرّح بها.</p></div></section>
+      <section id="services" className="section"><div className="section-heading"><div><span className="eyebrow">ابدأ من هنا</span><h2>خدمات الاتصالات</h2></div><span className="muted">{services.length} خدمة متاحة في الكتالوج</span></div>
+        <div className="service-grid">{services.length ? services.map(s=><article className="service-card" key={s.id}><div className={"service-logo " + (s.provider==="MTN"?"mtn":"sy")}>{s.provider==="MTN"?"M":"S"}</div><h3>{s.name}</h3><p>{s.description || s.category}</p><span className="pill">{s.provider==="MTN"?"MTN":"سيرياتيل"} · {Number(s.price).toLocaleString("ar-SY")} ل.س</span></article>) : <div className="empty">لا توجد خدمات مفعّلة حالياً. ستظهر الخدمات هنا بعد إضافتها من لوحة الإدارة.</div>}</div>
       </section>
-      <section className="section order-panel"><div><span className="eyebrow">شحن سريع</span><h2>ابدأ بطلب شحن</h2><p className="muted">تحديد الشبكة يتم تلقائياً من رقم المستلم عند إدخاله.</p></div><div className="form"><label>رقم المستلم</label><input value={phone} onChange={e=>detect(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr"/><div className="network-line">الشبكة المكتشفة: <b>{network || "بانتظار رقم صحيح"}</b></div><button disabled className="primary disabled">الشحن غير متاح حالياً</button></div></section>
-    </main> : <main><section className="section admin-welcome"><span className="eyebrow">مركز التحكم</span><h1>لوحة إدارة كازية</h1><p>إدارة المنصة والخدمات والطلبات والمحافظ من مكان واحد.</p><div className="admin-grid">{[["المستخدمون","—"],["الطلبات","—"],["الخدمات","2"],["عمليات ناجحة","—"]].map(([label,value])=><div className="metric" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div><div className="status-banner"><span className="status-icon">!</span><div><b>لوحة الإدارة التأسيسية</b><p>سيتم تفعيل أدوات الإدارة بعد إعداد حساب المدير وربط قاعدة البيانات. لا توجد بيانات مبيعات وهمية.</p></div></div></section></main>}
+      <section className="section order-panel"><div><span className="eyebrow">شحن سريع</span><h2>ابدأ بطلب شحن</h2><p className="muted">تحديد الشبكة يتم تلقائياً من رقم المستلم عند إدخاله.</p></div><div className="form"><label>رقم المستلم</label><input value={phone} onChange={e=>detect(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr"/><div className="network-line">الشبكة المكتشفة: <b>{network || "بانتظار رقم صحيح"}</b></div><button disabled className="primary disabled">إنشاء الطلب غير متاح حتى تفعيل الشحن المباشر</button></div></section>
+    </main> : <main className="admin-main">
+      {!token ? <section className="login-card"><span className="eyebrow">دخول آمن</span><h1>تسجيل دخول الإدارة</h1><p className="muted">استخدم حساباً يحمل صلاحية ADMIN للوصول إلى مركز التحكم.</p><form className="form" onSubmit={login}><label>رقم الهاتف</label><input value={loginPhone} onChange={e=>setLoginPhone(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr" required/><label>كلمة المرور</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="primary" type="submit">تسجيل الدخول</button></form></section> : <section className="admin-area">
+        <div className="admin-title"><div><span className="eyebrow">مركز التحكم</span><h1>مرحباً {adminUser?.name || "بك"}</h1><p className="muted">إدارة منصة كازية المستقلة</p></div><button className="outline" onClick={logout}>تسجيل الخروج</button></div>
+        <div className="admin-tabs">{[["overview","نظرة عامة"],["services","الخدمات والأسعار"],["users","المستخدمون والوكلاء"],["orders","الطلبات"]].map(([key,label])=><button key={key} className={adminSection===key?"selected":""} onClick={()=>setAdminSection(key as any)}>{label}</button>)}</div>
+        {error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}
+        {adminSection==="overview" && <><div className="admin-grid">{[["المستخدمون",overview?.users],["الخدمات",overview?.services],["كل الطلبات",overview?.orders],["طلبات ناجحة",overview?.successfulOrders]].map(([label,value])=><div className="metric" key={String(label)}><small>{label}</small><strong>{value ?? "—"}</strong></div>)}</div><div className="status-banner"><span className="status-icon">!</span><div><b>تنفيذ الشحن متوقف بأمان</b><p>يمكن إدارة الكتالوج والحسابات ومراجعة الطلبات. لا يتم خصم أرصدة أو ادعاء نجاح شحن غير منفذ.</p></div></div></>}
+        {adminSection==="services" && <><div className="table-head"><h2>الخدمات والأسعار</h2><button className="primary compact" onClick={openNewService}>إضافة خدمة +</button></div>{editingService !== null || serviceForm.name ? <form className="editor" onSubmit={saveService}><h3>{editingService?"تعديل الخدمة":"خدمة جديدة"}</h3><div className="editor-grid">{!editingService && <label>رمز الخدمة<input value={serviceForm.code} onChange={e=>setServiceForm({...serviceForm,code:e.target.value.toUpperCase()})} required placeholder="MTN_UNITS"/></label>}<label>اسم الخدمة<input value={serviceForm.name} onChange={e=>setServiceForm({...serviceForm,name:e.target.value})} required/></label><label>الفئة<input value={serviceForm.category} onChange={e=>setServiceForm({...serviceForm,category:e.target.value})} required/></label><label>الشبكة<select value={serviceForm.provider} onChange={e=>setServiceForm({...serviceForm,provider:e.target.value})}><option value="MTN">MTN</option><option value="SYRIATEL">سيرياتيل</option></select></label><label>سعر البيع (ل.س)<input type="number" min="0" step="1" value={serviceForm.price} onChange={e=>setServiceForm({...serviceForm,price:e.target.value})} required/></label><label className="wide">الوصف<input value={serviceForm.description} onChange={e=>setServiceForm({...serviceForm,description:e.target.value})}/></label><label className="wide">الفئات/القيم (افصل بينها بفاصلة)<input value={serviceForm.denominations} onChange={e=>setServiceForm({...serviceForm,denominations:e.target.value})} placeholder="1000, 2000, 5000"/></label></div><div className="checks"><label><input type="checkbox" checked={serviceForm.isActive} onChange={e=>setServiceForm({...serviceForm,isActive:e.target.checked})}/> إظهار الخدمة في المتجر</label><label><input type="checkbox" checked={serviceForm.requiresPhone} onChange={e=>setServiceForm({...serviceForm,requiresPhone:e.target.checked})}/> تتطلب رقم مستلم</label></div><div className="actions"><button className="primary compact" type="submit">حفظ</button><button className="outline" type="button" onClick={()=>{setEditingService(null);setServiceForm({...serviceForm,name:""});}}>إلغاء</button></div></form> : null}<div className="data-list">{adminServices.map(s=><div className="data-row" key={s.id}><div><b>{s.name}</b><small>{s.code} · {s.provider==="MTN"?"MTN":"سيرياتيل"} · {s.category}</small></div><strong>{Number(s.price).toLocaleString("ar-SY")} ل.س</strong><span className={s.isActive?"state active-state":"state"}>{s.isActive?"مفعّلة":"متوقفة"}</span><div className="actions"><button className="outline small" onClick={()=>openEditService(s)}>تعديل</button><button className="outline small danger" onClick={()=>disableService(s)}>إيقاف</button></div></div>)}</div></>}
+        {adminSection==="users" && <><div className="table-head"><h2>المستخدمون والوكلاء</h2><button className="outline" onClick={()=>void loadAdmin()}>تحديث</button></div><div className="data-list">{users.map(u=><div className="data-row" key={u.id}><div><b>{u.name}</b><small>{u.phone}</small></div><span className="state">{u.role==="ADMIN"?"مدير":u.role==="AGENT"?"وكيل":"زبون"}</span><span>{u.wallet?Number(u.wallet.balance).toLocaleString("ar-SY")+" "+u.wallet.currency:"—"}</span><select value={u.role} onChange={e=>updateUser(u,{role:e.target.value})}><option value="CUSTOMER">زبون</option><option value="AGENT">وكيل</option><option value="ADMIN">مدير</option></select><button className="outline small" onClick={()=>updateUser(u,{isActive:!u.isActive})}>{u.isActive?"تعطيل":"تفعيل"}</button></div>)}</div></>}
+        {adminSection==="orders" && <><div className="table-head"><h2>مراجعة الطلبات</h2><button className="outline" onClick={()=>void loadAdmin()}>تحديث</button></div><div className="data-list">{orders.length ? orders.map(o=><div className="data-row order-row" key={o.id}><div><b>{o.service.name}</b><small>{o.user.name} · {o.user.phone} · المستلم {o.recipient}</small></div><span>{Number(o.sellPrice).toLocaleString("ar-SY")} ل.س</span><span className="state">{o.status}</span><div className="actions">{o.status==="PENDING" && <><button className="outline small" onClick={()=>updateOrder(o,"PROCESSING")}>قيد المعالجة</button><button className="outline small danger" onClick={()=>updateOrder(o,"FAILED")}>رفض</button></>}</div></div>) : <div className="empty">لا توجد طلبات حالياً.</div>}</div><p className="muted">المراجعة اليدوية لا تنفذ شحناً ولا يجوز تحويل الطلب إلى ناجح من هذه الشاشة.</p></>}
+      </section>}
+    </main>}
     <footer><span>© {new Date().getFullYear()} كازية</span><span>منصة مستقلة للخدمات الرقمية</span></footer>
   </div>;
 }
