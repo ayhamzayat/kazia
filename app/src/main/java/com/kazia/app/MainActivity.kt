@@ -51,7 +51,7 @@ private fun apiRequest(
     method: String = "GET",
     token: String? = null,
     body: JSONObject? = null
-): JSONObject {
+): String {
     val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = method
         connectTimeout = 15000
@@ -68,12 +68,12 @@ private fun apiRequest(
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        val json = if (text.isBlank()) JSONObject() else JSONObject(text)
         if (status !in 200..299) {
+            val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
             val message = json.optString("message").ifBlank { json.optString("error", "فشل الاتصال بالخادم") }
             throw KaziaApiException(message, status)
         }
-        return json
+        return text
     } finally {
         connection.disconnect()
     }
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
 private fun KaziaScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kazia_settings", 0) }
-    var baseUrl by remember { mutableStateOf(prefs.getString("api_url", "http://10.0.2.2:8080") ?: "") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("api_url", "") ?: "") }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
@@ -122,18 +122,18 @@ private fun KaziaScreen() {
 
     fun loadAccount(authToken: String) {
         runTask {
-            val profile = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/me", token = authToken) }
+            val profile = withContext(Dispatchers.IO) { JSONObject(apiRequest(baseUrl, "/api/v1/me", token = authToken)) }
             accountName = profile.optString("name", "مستخدم كازية")
             val wallet = profile.optJSONObject("wallet")
             balance = wallet?.optString("balance", "0") ?: "0"
             currency = wallet?.optString("currency", "SYP") ?: "SYP"
-            val serviceArray = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/services").let { JSONArray(it.toString()) } }
+            val serviceArray = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/services").let { JSONArray(it) } }
             services = (0 until serviceArray.length()).map { index ->
                 val item = serviceArray.getJSONObject(index)
                 KaziaService(item.optString("id"), item.optString("name"), item.optString("provider"),
                     item.optString("category"), item.optString("price"), item.optString("description"))
             }
-            val orderArray = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/orders", token = authToken).let { JSONArray(it.toString()) } }
+            val orderArray = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/orders", token = authToken).let { JSONArray(it) } }
             orders = (0 until orderArray.length()).map { index ->
                 val item = orderArray.getJSONObject(index)
                 KaziaOrder(item.optString("id"), item.optString("recipient"), item.optString("amount"),
@@ -166,7 +166,7 @@ private fun KaziaScreen() {
                         placeholder = { Text("https://api.example.com") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                     )
-                    Text("للمحاكي المحلي استخدم http://10.0.2.2:8080. على الهاتف الحقيقي أدخل رابط API يمكن للهاتف الوصول إليه.",
+                    Text("أدخل رابط HTTPS لخادم API. يمكن استخدام رابط المنفذ 8080 المنشور من Codespaces.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 if (token == null) {
@@ -186,8 +186,8 @@ private fun KaziaScreen() {
                                     val body = JSONObject().put("phone", phone).put("password", password)
                                     if (registering) body.put("name", name)
                                     val result = withContext(Dispatchers.IO) {
-                                        apiRequest(baseUrl, if (registering) "/api/v1/auth/register" else "/api/v1/auth/login",
-                                            "POST", body = body)
+                                        JSONObject(apiRequest(baseUrl, if (registering) "/api/v1/auth/register" else "/api/v1/auth/login",
+                                            "POST", body = body))
                                     }
                                     val authToken = result.getString("token")
                                     accountName = result.optJSONObject("user")?.optString("name").orEmpty()
@@ -196,13 +196,13 @@ private fun KaziaScreen() {
                                     val wallet = profile.optJSONObject("wallet")
                                     balance = wallet?.optString("balance", "0") ?: "0"
                                     currency = wallet?.optString("currency", "SYP") ?: "SYP"
-                                    val serviceArray = withContext(Dispatchers.IO) { JSONArray(apiRequest(baseUrl, "/api/v1/services").toString()) }
+                                    val serviceArray = withContext(Dispatchers.IO) { JSONArray(apiRequest(baseUrl, "/api/v1/services")) }
                                     services = (0 until serviceArray.length()).map { i ->
                                         val item = serviceArray.getJSONObject(i)
                                         KaziaService(item.optString("id"), item.optString("name"), item.optString("provider"),
                                             item.optString("category"), item.optString("price"), item.optString("description"))
                                     }
-                                    val orderArray = withContext(Dispatchers.IO) { JSONArray(apiRequest(baseUrl, "/api/v1/orders", token = authToken).toString()) }
+                                    val orderArray = withContext(Dispatchers.IO) { JSONArray(apiRequest(baseUrl, "/api/v1/orders", token = authToken)) }
                                     orders = (0 until orderArray.length()).map { i ->
                                         val item = orderArray.getJSONObject(i)
                                         KaziaOrder(item.optString("id"), item.optString("recipient"), item.optString("amount"),
