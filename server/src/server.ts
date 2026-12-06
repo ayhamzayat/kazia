@@ -520,6 +520,90 @@ app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
   }
 });
 
+
+// Agent self-service statement and admin agent account statement.
+// These are read-only views over the immutable commission and wallet ledgers.
+async function buildAgentStatement(agentId: string, from?: Date, to?: Date, limit = 100) {
+  const agent = await prisma.user.findFirst({
+    where: { id: agentId, role: UserRole.AGENT },
+    select: {
+      id: true, name: true, phone: true, commissionRate: true, isActive: true,
+      wallet: { select: { balance: true, currency: true, updatedAt: true } },
+      _count: { select: { customers: true } },
+    },
+  });
+  if (!agent) return null;
+  const createdAt = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  };
+  const [commissionSummary, commissions, ledger] = await Promise.all([
+    prisma.agentCommission.aggregate({
+      where: { agentId, createdAt },
+      _sum: { amount: true, baseProfit: true },
+      _count: { _all: true },
+    }),
+    prisma.agentCommission.findMany({
+      where: { agentId, createdAt },
+      include: { order: { select: { id: true, recipient: true, sellPrice: true, costPrice: true, status: true, createdAt: true, service: { select: { name: true, provider: true } } } } },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    }),
+    prisma.ledgerEntry.findMany({
+      where: { wallet: { userId: agentId }, type: "COMMISSION", createdAt },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    }),
+  ]);
+  return {
+    agent: {
+      id: agent.id, name: agent.name, phone: agent.phone,
+      commissionRate: agent.commissionRate.toString(), isActive: agent.isActive,
+      customersCount: agent._count.customers,
+    },
+    wallet: agent.wallet ? {
+      balance: agent.wallet.balance.toString(),
+      currency: agent.wallet.currency,
+      updatedAt: agent.wallet.updatedAt,
+    } : null,
+    totals: {
+      commissionAmount: commissionSummary._sum.amount?.toString() ?? "0",
+      grossProfitBase: commissionSummary._sum.baseProfit?.toString() ?? "0",
+      commissionCount: commissionSummary._count._all,
+    },
+    commissions,
+    commissionLedger: ledger,
+    currency: agent.wallet?.currency ?? "SYP",
+  };
+}
+
+app.get("/api/v1/agent/statement", { preHandler: authenticate }, async (request, reply) => {
+  if (request.authUser!.role !== UserRole.AGENT) return reply.code(403).send({ error: "هذه الخدمة مخصصة لحسابات الوكلاء" });
+  const query = z.object({
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }).parse(request.query);
+  if (query.from && query.to && query.from > query.to) return reply.code(400).send({ error: "نطاق التاريخ غير صحيح" });
+  const statement = await buildAgentStatement(request.authUser!.sub, query.from, query.to, query.limit);
+  if (!statement) return reply.code(404).send({ error: "حساب الوكيل غير موجود" });
+  return statement;
+});
+
+app.get("/api/v1/admin/agents/:id/statement", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  const query = z.object({
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }).parse(request.query);
+  if (!params.success) return reply.code(400).send({ error: "معرّف الوكيل غير صحيح" });
+  if (query.from && query.to && query.from > query.to) return reply.code(400).send({ error: "نطاق التاريخ غير صحيح" });
+  const statement = await buildAgentStatement(params.data.id, query.from, query.to, query.limit);
+  if (!statement) return reply.code(404).send({ error: "حساب الوكيل غير موجود" });
+  return statement;
+});
+
 app.get("/api/v1/admin/commissions", { preHandler: requireAdmin }, async (request) => {
   const query = z.object({
     agentId: z.string().optional(),
