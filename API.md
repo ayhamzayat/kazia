@@ -45,3 +45,16 @@ All admin endpoints require `Authorization: Bearer <token>`.
 - `PATCH /api/v1/admin/orders/:id` — review a request by setting `PENDING`, `PROCESSING`, or `FAILED`, with optional `failureReason`.
 
 These management endpoints do not perform telecom top-ups and do not mark an order as successful. Live fulfillment remains disabled until a direct, authorized operator/distributor integration is configured and verified.
+
+
+## Internal wallet ledger
+
+All financial movements are internal Kazia wallet operations. They do not execute external telecom top-ups.
+
+- `GET /api/v1/wallet/transactions` — latest 100 immutable ledger entries for the signed-in user's wallet.
+- `POST /api/v1/wallet/transfers` — transfer between active Kazia wallets. Body: `recipientPhone`, positive `amount`, unique `idempotencyKey` (12–100 chars), optional `description`. Both sides are recorded atomically.
+- `POST /api/v1/admin/wallets/:userId/adjust` — ADMIN-only credit/debit. Body: `direction` (`CREDIT` or `DEBIT`), positive `amount`, unique `idempotencyKey`, required `description`. Insufficient funds prevent debits.
+- `GET /api/v1/admin/ledger` — ADMIN-only ledger, optional `userId`, `direction`, `type`, and `limit` filters.
+- `GET /api/v1/admin/ledger/summary` — ADMIN-only aggregate credits, debits, and current wallet balances.
+
+Every balance change and its ledger entry are committed in one serializable database transaction. Ledger rows are append-only at the application API level; never edit or delete them to correct a balance. Use a new compensating adjustment with a clear description. Reuse of an idempotency key is rejected to prevent duplicate movements.
