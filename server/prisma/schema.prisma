@@ -45,6 +45,9 @@ model User {
   wallet       Wallet?
   orders       Order[]
   commissions  AgentCommission[]
+  agentId      String?
+  agent        User?    @relation("AgentCustomers", fields: [agentId], references: [id])
+  customers    User[]   @relation("AgentCustomers")
 }
 
 model Wallet {
