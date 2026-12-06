@@ -370,7 +370,7 @@ app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => 
       ...(query.role ? { role: query.role } : {}),
       ...(query.q ? { OR: [{ name: { contains: query.q } }, { phone: { contains: query.q } }] } : {}),
     },
-    select: { id: true, name: true, phone: true, role: true, isActive: true, commissionRate: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
+    select: { id: true, name: true, phone: true, role: true, isActive: true, commissionRate: true, agentId: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
@@ -378,9 +378,25 @@ app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => 
 
 app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (request, reply) => {
   const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
-  const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional(), commissionRate: z.number().min(0).max(100).optional() }).strict().safeParse(request.body);
+  const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional(), commissionRate: z.number().min(0).max(100).optional(), agentId: z.string().min(1).nullable().optional() }).strict().safeParse(request.body);
   if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
   if (params.data.id === request.authUser!.sub && body.data.isActive === false) return reply.code(400).send({ error: "لا يمكنك تعطيل حسابك الحالي" });
+  if (body.data.agentId !== undefined && body.data.agentId !== null) {
+    const [target, agent] = await Promise.all([
+      prisma.user.findUnique({ where: { id: params.data.id }, select: { role: true } }),
+      prisma.user.findUnique({ where: { id: body.data.agentId }, select: { role: true, isActive: true } }),
+    ]);
+    if (!target || target.role !== UserRole.CUSTOMER || (body.data.role && body.data.role !== UserRole.CUSTOMER)) {
+      return reply.code(400).send({ error: "يمكن ربط الوكيل بحساب زبون فقط" });
+    }
+    if (!agent || agent.role !== UserRole.AGENT || !agent.isActive || agent.id === params.data.id) {
+      return reply.code(400).send({ error: "الوكيل المحدد غير موجود أو غير فعال" });
+    }
+  }
+  if (body.data.role === UserRole.AGENT) {
+    const current = await prisma.user.findUnique({ where: { id: params.data.id }, select: { agentId: true } });
+    if (current?.agentId) return reply.code(400).send({ error: "افصل الزبون عن وكيله قبل ترقيته إلى وكيل" });
+  }
   if (body.data.commissionRate !== undefined) {
     const target = await prisma.user.findUnique({ where: { id: params.data.id }, select: { role: true } });
     if (!target) return reply.code(404).send({ error: "المستخدم غير موجود" });
@@ -449,7 +465,7 @@ app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
   if (!params.success || !body.success) return reply.code(400).send({ error: "بيانات نتيجة المزود غير صحيحة" });
   try {
     const settled = await prisma.$transaction(async (tx) => {
-      const order = await tx.order.findUnique({ where: { id: params.data.id }, include: { user: { include: { wallet: true } } } });
+      const order = await tx.order.findUnique({ where: { id: params.data.id }, include: { user: { include: { wallet: true, agent: { include: { wallet: true } } } } } });
       if (!order) throw new Error("ORDER_NOT_FOUND");
       if (order.status === "SUCCESS" || order.status === "FAILED") {
         if (order.status === body.data.status) return { order, commission: null, alreadySettled: true };
@@ -477,7 +493,7 @@ app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
         select: { balance: true },
       });
       const commission = await tx.agentCommission.create({
-        data: { orderId: order.id, agentId: order.userId, amount: commissionAmount, baseProfit: profit, rate },
+        data: { orderId: order.id, agentId: commissionAgent.id, amount: commissionAmount, baseProfit: profit, rate },
       });
       await tx.ledgerEntry.create({
         data: {
