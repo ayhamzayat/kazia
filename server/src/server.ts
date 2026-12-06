@@ -72,7 +72,15 @@ app.get("/health", async (_request, reply) => {
   }
 });
 
-app.post("/api/v1/auth/register", async (request, reply) => {
+app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
+  // A phone number alone does not prove ownership. Until an OTP/SMS provider is
+  // integrated and verified, public registration is blocked in production.
+  if (nodeEnv === "production") {
+    return reply.code(503).send({
+      error: "PHONE_VERIFICATION_REQUIRED",
+      message: "إنشاء الحسابات متوقف مؤقتاً حتى تفعيل التحقق من ملكية رقم الهاتف.",
+    });
+  }
   const schema = z.object({
     name: z.string().min(2).max(80),
     phone: z.string().regex(/^09\d{8}$/),
@@ -98,7 +106,7 @@ app.post("/api/v1/auth/register", async (request, reply) => {
   return reply.code(201).send({ user, token });
 });
 
-app.post("/api/v1/auth/login", async (request, reply) => {
+app.post("/api/v1/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
   const schema = z.object({ phone: z.string().regex(/^09\d{8}$/), password: z.string().min(1) });
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو كلمة المرور غير صحيحة" });
