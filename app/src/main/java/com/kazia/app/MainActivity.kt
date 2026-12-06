@@ -61,7 +61,7 @@ private val mtn = listOf(
     580 to 460.0, 600 to 500.0, 640 to 530.0, 660 to 550.0, 700 to 580.0,
     720 to 600.0, 780 to 650.0, 850 to 700.0, 900 to 750.0, 960 to 800.0,
     1200 to 1000.0
-).map { Denomination(it.first, it.second) }
+).map { Denomination(it.second, it.first.toDouble()) }
 
 @Composable
 private fun UnitsScreen() {
