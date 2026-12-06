@@ -9,7 +9,7 @@ function App() {
   const [status, setStatus] = React.useState("هذه نسخة تأسيسية للمنصة. الشحن الحقيقي غير مفعّل قبل ربط مزوّد معتمد.");
   const [apiStatus, setApiStatus] = React.useState("جارٍ فحص الخادم...");
   React.useEffect(() => {
-    fetch((import.meta as any).env.VITE_API_URL || "http://localhost:8080/health")
+    fetch(`${(import.meta as any).env.VITE_API_URL || "http://localhost:8080"}/health`)
       .then(r => r.json()).then(data => setApiStatus(data.liveTopupsEnabled ? "بوابة الشحن متصلة" : "الخادم يعمل — بوابة الشحن غير مفعّلة"))
       .catch(() => setApiStatus("الخادم غير متصل حالياً"));
   }, []);
