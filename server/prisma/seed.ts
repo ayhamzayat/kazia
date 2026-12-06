@@ -20,7 +20,7 @@ async function main() {
   const adminPhone = process.env.ADMIN_PHONE;
   const adminPassword = process.env.ADMIN_PASSWORD;
   if (adminPhone && adminPassword) {
-    if (!/^09\\d{8}$/.test(adminPhone) || adminPassword.length < 12) {
+    if (!/^09\d{8}$/.test(adminPhone) || adminPassword.length < 12) {
       throw new Error("ADMIN_PHONE must be a Syrian mobile number and ADMIN_PASSWORD must be at least 12 characters.");
     }
     const passwordHash = await bcrypt.hash(adminPassword, 12);
