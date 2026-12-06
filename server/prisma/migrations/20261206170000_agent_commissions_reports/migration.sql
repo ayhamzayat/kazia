@@ -20,3 +20,8 @@ ALTER TABLE "AgentCommission" ADD CONSTRAINT "AgentCommission_orderId_fkey"
 FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "AgentCommission" ADD CONSTRAINT "AgentCommission_agentId_fkey"
 FOREIGN KEY ("agentId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ 
+ALTER TABLE "User" ADD COLUMN "agentId" TEXT;
+CREATE INDEX "User_agentId_idx" ON "User"("agentId");
+ALTER TABLE "User" ADD CONSTRAINT "User_agentId_fkey"
+FOREIGN KEY ("agentId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
