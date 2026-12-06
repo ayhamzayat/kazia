@@ -681,7 +681,7 @@ async function bootstrapAdmin() {
     app.log.warn("ADMIN_PHONE and ADMIN_PASSWORD are not set; no administrator bootstrap was performed.");
     return;
   }
-  if (!phone || !/^09\\d{8}$/.test(phone) || !password || password.length < 12) {
+  if (!phone || !/^09\d{8}$/.test(phone) || !password || password.length < 12) {
     throw new Error("Set a valid ADMIN_PHONE (09xxxxxxxx) and ADMIN_PASSWORD (at least 12 characters) together.");
   }
   const existing = await prisma.user.findUnique({ where: { phone } });
