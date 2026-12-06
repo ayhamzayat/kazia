@@ -10,6 +10,7 @@ type Overview = { users: number; services: number; orders: number; successfulOrd
 type LedgerEntry = { id: string; direction: "CREDIT" | "DEBIT"; type: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string; wallet: { currency: string; user: { id: string; name: string; phone: string } } };
 type FinancialReport = { period: string; from: string; to: string; currency: string; totals: { orders: number; sales: number; costs: number; grossProfit: number; commissions: number; netProfit: number }; rows: { period: string; orders: number; sales: string; costs: string; grossProfit: string; commissions: string; netProfit: string }[] };
 type LedgerSummary = { credits: { amount: string; count: number }; debits: { amount: string; count: number }; wallets: { balance: string; count: number }; currency: string };
+type AgentCustomerOrders = { customer: { id: string; name: string; phone: string; isActive: boolean }; orders: { id: string; recipient: string; amount: string; sellPrice: string; currency: string; status: string; failureReason?: string | null; createdAt: string; updatedAt: string; service: { name: string; provider: string; category: string } }[] };
 type AgentStatement = { agent: { id: string; name: string; phone: string; commissionRate: string; isActive: boolean; customersCount: number }; customers?: { id: string; name: string; phone: string; isActive: boolean }[]; wallet: { balance: string; currency: string; updatedAt: string } | null; totals: { commissionAmount: string; grossProfitBase: string; commissionCount: number }; commissions: { id: string; amount: string; baseProfit: string; rate: string; createdAt: string; order: { id: string; recipient: string; sellPrice: string; costPrice: string; status: string; createdAt: string; service: { name: string; provider: string } } }[]; commissionLedger: { id: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string }[]; currency: string };
 
 function App() {
@@ -20,6 +21,8 @@ function App() {
   const [agentPassword, setAgentPassword] = React.useState("");
   const [agentStatementSelf, setAgentStatementSelf] = React.useState<AgentStatement | null>(null);
   const [agentLoading, setAgentLoading] = React.useState(false);
+  const [agentCustomerOrders, setAgentCustomerOrders] = React.useState<AgentCustomerOrders | null>(null);
+  const [agentCustomerOrdersLoading, setAgentCustomerOrdersLoading] = React.useState(false);
   const [apiStatus, setApiStatus] = React.useState("جارٍ فحص الخادم...");
   const [services, setServices] = React.useState<Service[]>([]);
   const [phone, setPhone] = React.useState("");
@@ -94,8 +97,17 @@ function App() {
     } finally { setAgentLoading(false); }
   }
 
+  async function loadAgentCustomerOrders(customerId: string) {
+    setAgentCustomerOrdersLoading(true); setAgentCustomerOrders(null); setError("");
+    try {
+      const result = await agentApi("/api/v1/agent/customers/" + encodeURIComponent(customerId) + "/orders?limit=50");
+      setAgentCustomerOrders(result);
+    } catch (e) { setError(e instanceof Error ? e.message : "تعذر تحميل طلبات الزبون"); }
+    finally { setAgentCustomerOrdersLoading(false); }
+  }
+
   function logoutAgent() {
-    sessionStorage.removeItem("kazia_agent_token"); setAgentToken(""); setAgentUser(null); setAgentStatementSelf(null); setAgentPassword(""); setNotice("تم تسجيل خروج الوكيل");
+    sessionStorage.removeItem("kazia_agent_token"); setAgentToken(""); setAgentUser(null); setAgentStatementSelf(null); setAgentCustomerOrders(null); setAgentPassword(""); setNotice("تم تسجيل خروج الوكيل");
   }
 
   async function login(e: React.FormEvent) {
@@ -210,7 +222,7 @@ function App() {
         {agentLoading ? <div className="empty">جارٍ تحميل كشف حسابك...</div> : agentStatementSelf ? <>
           <div className="status-banner"><span className="status-icon">✓</span><div><b>حساب الوكيل {agentStatementSelf.agent.isActive ? "فعّال" : "غير فعّال"}</b><p>نسبة عمولتك الحالية {Number(agentStatementSelf.agent.commissionRate).toLocaleString("ar-SY")}% · بياناتك خاصة بحسابك فقط.</p></div></div>
           <div className="admin-grid"><div className="metric"><small>رصيد محفظتك</small><strong>{Number(agentStatementSelf.wallet?.balance ?? 0).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div><div className="metric"><small>إجمالي العمولات</small><strong>{Number(agentStatementSelf.totals.commissionAmount).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div><div className="metric"><small>عدد العمولات</small><strong>{agentStatementSelf.totals.commissionCount}</strong></div><div className="metric"><small>الزبائن المرتبطون</small><strong>{agentStatementSelf.agent.customersCount}</strong></div></div>
-          <section className="agent-portal-section"><div className="table-head"><h2>زبائني</h2><span className="muted">الزبائن المسجلون على حساب وكالتك</span></div><div className="data-list">{agentStatementSelf.customers?.length ? agentStatementSelf.customers.map(customer=><div className="data-row agent-customer-row" key={customer.id}><div><b>{customer.name}</b><small>{customer.phone}</small></div><span className={customer.isActive ? "state active-state" : "state"}>{customer.isActive ? "فعّال" : "متوقف"}</span></div>) : <div className="empty">لا يوجد زبائن مرتبطون بحسابك حالياً.</div>}</div></section>
+          <section className="agent-portal-section"><div className="table-head"><h2>زبائني</h2><span className="muted">الزبائن المسجلون على حساب وكالتك</span></div><div className="data-list">{agentStatementSelf.customers?.length ? agentStatementSelf.customers.map(customer=><div className="data-row agent-customer-row" key={customer.id}><div><b>{customer.name}</b><small>{customer.phone}</small></div><span className={customer.isActive ? "state active-state" : "state"}>{customer.isActive ? "فعّال" : "متوقف"}</span><button className="outline small" onClick={()=>void loadAgentCustomerOrders(customer.id)}>طلبات الزبون</button></div>) : <div className="empty">لا يوجد زبائن مرتبطون بحسابك حالياً.</div>}</div>{agentCustomerOrdersLoading && <div className="editor"><b>جارٍ تحميل طلبات الزبون...</b></div>}{agentCustomerOrders && <section className="editor agent-customer-orders"><div className="table-head"><div><h3>طلبات {agentCustomerOrders.customer.name}</h3><small>{agentCustomerOrders.customer.phone} · آخر {agentCustomerOrders.orders.length} طلب</small></div><button className="outline small" onClick={()=>setAgentCustomerOrders(null)}>إغلاق</button></div><div className="data-list">{agentCustomerOrders.orders.length ? agentCustomerOrders.orders.map(order=><div className="data-row agent-order-row" key={order.id}><div><b>{order.service.name} · {order.service.provider}</b><small>المستلم: {order.recipient} · {new Date(order.createdAt).toLocaleString("ar-SY")}</small></div><span className={"state " + (order.status==="SUCCESS"?"active-state":"")}>{order.status==="SUCCESS"?"ناجح":order.status==="FAILED"?"فاشل":order.status==="PROCESSING"?"قيد المعالجة":order.status==="REFUNDED"?"مسترد":"قيد الانتظار"}</span><strong>{Number(order.sellPrice).toLocaleString("ar-SY")} {order.currency}</strong>{order.failureReason && <small className="order-failure">{order.failureReason}</small>}</div>) : <div className="empty">لا توجد طلبات مسجلة لهذا الزبون.</div>}</div><p className="muted">هذه البيانات للمتابعة فقط. الوكيل لا يستطيع تعديل الطلب أو تغيير حالته.</p></section>}</section>
           <section className="agent-portal-section"><div className="table-head"><h2>سجل العمولات</h2><span className="muted">آخر {agentStatementSelf.commissions.length} عمولة</span></div><div className="data-list">{agentStatementSelf.commissions.length ? agentStatementSelf.commissions.map(c=><div className="data-row agent-commission-row" key={c.id}><div><b>{c.order.service.name} · {c.order.service.provider}</b><small>المستلم: {c.order.recipient} · {new Date(c.createdAt).toLocaleString("ar-SY")}</small></div><span>الطلب: {c.order.status}</span><span>هامش الربح: {Number(c.baseProfit).toLocaleString("ar-SY")} {agentStatementSelf.currency}</span><strong className="credit-value">+{Number(c.amount).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div>) : <div className="empty">لم تُسجّل عمولات لحسابك بعد.</div>}</div></section>
           <p className="muted">العمولات تُضاف إلى المحفظة بعد تأكيد نجاح الطلب من قناة المزود الرسمية. الرصيد الحالي قد يتضمن حركات أخرى، وهذه البوابة للعرض فقط ولا تسمح بتعديل الرصيد أو العمولة.</p>
         </> : <div className="empty">لا توجد بيانات لعرضها.</div>}
