@@ -303,6 +303,7 @@ app.post("/api/v1/admin/services", { preHandler: requireAdmin }, async (request,
     isActive: z.boolean().default(false),
     requiresPhone: z.boolean().default(true),
     price: z.number().nonnegative().max(100000000).default(0),
+    costPrice: z.number().nonnegative().max(100000000).default(0),
     denominations: z.array(z.number().positive()).max(100).optional(),
   });
   const parsed = schema.safeParse(request.body);
@@ -330,6 +331,7 @@ app.patch("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (req
     isActive: z.boolean().optional(),
     requiresPhone: z.boolean().optional(),
     price: z.number().nonnegative().max(100000000).optional(),
+    costPrice: z.number().nonnegative().max(100000000).optional(),
     denominations: z.array(z.number().positive()).max(100).nullable().optional(),
   });
   const parsed = schema.safeParse(request.body);
@@ -368,7 +370,7 @@ app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => 
       ...(query.role ? { role: query.role } : {}),
       ...(query.q ? { OR: [{ name: { contains: query.q } }, { phone: { contains: query.q } }] } : {}),
     },
-    select: { id: true, name: true, phone: true, role: true, isActive: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
+    select: { id: true, name: true, phone: true, role: true, isActive: true, commissionRate: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
@@ -376,14 +378,14 @@ app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => 
 
 app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (request, reply) => {
   const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
-  const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional() }).strict().safeParse(request.body);
+  const body = z.object({ role: z.nativeEnum(UserRole).optional(), isActive: z.boolean().optional(), commissionRate: z.number().min(0).max(100).optional() }).strict().safeParse(request.body);
   if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "بيانات التعديل غير صحيحة" });
   if (params.data.id === request.authUser!.sub && body.data.isActive === false) return reply.code(400).send({ error: "لا يمكنك تعطيل حسابك الحالي" });
   try {
     return await prisma.user.update({
       where: { id: params.data.id },
       data: body.data,
-      select: { id: true, name: true, phone: true, role: true, isActive: true },
+      select: { id: true, name: true, phone: true, role: true, isActive: true, commissionRate: true },
     });
   } catch (error) {
     if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "المستخدم غير موجود" });
@@ -421,6 +423,129 @@ app.patch("/api/v1/admin/orders/:id", { preHandler: requireAdmin }, async (reque
     if ((error as { code?: string }).code === "P2025") return reply.code(404).send({ error: "الطلب غير موجود" });
     throw error;
   }
+});
+
+
+/**
+ * Provider settlement endpoint. It is intentionally unavailable until a private
+ * PROVIDER_WEBHOOK_SECRET is configured by the operator and a provider integration
+ * is authorized. Admins cannot manually mark an order as successful.
+ */
+app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
+  const secret = process.env.PROVIDER_WEBHOOK_SECRET;
+  if (!secret) return reply.code(503).send({ error: "PROVIDER_WEBHOOK_NOT_CONFIGURED" });
+  if (request.headers["x-provider-secret"] !== secret) return reply.code(401).send({ error: "غير مصرح" });
+  const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  const body = z.object({
+    status: z.enum(["SUCCESS", "FAILED"]),
+    providerRef: z.string().min(3).max(150).optional(),
+    failureReason: z.string().max(500).optional(),
+  }).strict().safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "بيانات نتيجة المزود غير صحيحة" });
+  try {
+    const settled = await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: params.data.id }, include: { user: { include: { wallet: true } } } });
+      if (!order) throw new Error("ORDER_NOT_FOUND");
+      if (order.status === "SUCCESS" || order.status === "FAILED") {
+        if (order.status === body.data.status) return { order, commission: null, alreadySettled: true };
+        throw new Error("ORDER_ALREADY_SETTLED");
+      }
+      if (order.status !== "PENDING" && order.status !== "PROCESSING") throw new Error("ORDER_NOT_SETTLEABLE");
+      const updated = await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: body.data.status,
+          providerRef: body.data.providerRef,
+          failureReason: body.data.status === "FAILED" ? (body.data.failureReason ?? "Provider reported failure") : null,
+        },
+      });
+      if (body.data.status !== "SUCCESS" || order.user.role !== "AGENT" || !order.user.wallet) {
+        return { order: updated, commission: null, alreadySettled: false };
+      }
+      const profit = Prisma.Decimal.max(new Prisma.Decimal(0), order.sellPrice.sub(order.costPrice));
+      const rate = order.user.commissionRate;
+      const commissionAmount = profit.mul(rate).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      if (commissionAmount.lte(0)) return { order: updated, commission: null, alreadySettled: false };
+      const walletUpdate = await tx.wallet.update({
+        where: { id: order.user.wallet.id },
+        data: { balance: { increment: commissionAmount } },
+        select: { balance: true },
+      });
+      const commission = await tx.agentCommission.create({
+        data: { orderId: order.id, agentId: order.userId, amount: commissionAmount, baseProfit: profit, rate },
+      });
+      await tx.ledgerEntry.create({
+        data: {
+          walletId: order.user.wallet.id,
+          direction: "CREDIT",
+          type: "COMMISSION",
+          amount: commissionAmount,
+          balanceAfter: walletUpdate.balance,
+          idempotencyKey: "commission:" + order.id,
+          groupId: "commission:" + order.id,
+          description: "عمولة الوكيل عن الطلب " + order.id,
+        },
+      });
+      return { order: updated, commission, alreadySettled: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return reply.send(settled);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ORDER_NOT_FOUND") return reply.code(404).send({ error: "الطلب غير موجود" });
+    if (error instanceof Error && ["ORDER_ALREADY_SETTLED", "ORDER_NOT_SETTLEABLE"].includes(error.message)) return reply.code(409).send({ error: "الطلب تمت تسويته مسبقاً أو حالته غير قابلة للتسوية" });
+    if ((error as { code?: string }).code === "P2002") return reply.code(409).send({ error: "نتيجة المزود مكررة" });
+    if ((error as { code?: string }).code === "P2034") return reply.code(409).send({ error: "تعارض مؤقت؛ أعد إرسال نتيجة المزود" });
+    throw error;
+  }
+});
+
+app.get("/api/v1/admin/commissions", { preHandler: requireAdmin }, async (request) => {
+  const query = z.object({
+    agentId: z.string().optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }).parse(request.query);
+  return prisma.agentCommission.findMany({
+    where: {
+      ...(query.agentId ? { agentId: query.agentId } : {}),
+      createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) },
+    },
+    include: { agent: { select: { id: true, name: true, phone: true } }, order: { select: { id: true, sellPrice: true, costPrice: true, createdAt: true } } },
+    orderBy: { createdAt: "desc" },
+    take: query.limit,
+  });
+});
+
+app.get("/api/v1/admin/reports/financial", { preHandler: requireAdmin }, async (request) => {
+  const query = z.object({
+    period: z.enum(["day", "month"]).default("day"),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+  }).parse(request.query);
+  const bucket = query.period === "month" ? "month" : "day";
+  const from = query.from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const to = query.to ?? new Date();
+  const rows = await prisma.$queryRaw<Array<{ period: Date; orders: bigint; sales: Prisma.Decimal; costs: Prisma.Decimal; grossProfit: Prisma.Decimal; commissions: Prisma.Decimal }>>(Prisma.sql`
+    SELECT date_trunc(${bucket}, o."createdAt") AS period,
+      COUNT(*)::bigint AS orders,
+      COALESCE(SUM(o."sellPrice"), 0)::numeric AS sales,
+      COALESCE(SUM(o."costPrice"), 0)::numeric AS costs,
+      COALESCE(SUM(o."sellPrice" - o."costPrice"), 0)::numeric AS "grossProfit",
+      COALESCE(SUM(c.amount), 0)::numeric AS commissions
+    FROM "Order" o
+    LEFT JOIN "AgentCommission" c ON c."orderId" = o.id
+    WHERE o.status = 'SUCCESS' AND o."createdAt" >= ${from} AND o."createdAt" <= ${to}
+    GROUP BY date_trunc(${bucket}, o."createdAt")
+    ORDER BY period ASC
+  `);
+  const totals = rows.reduce((acc, row) => ({
+    orders: acc.orders + Number(row.orders),
+    sales: acc.sales + Number(row.sales),
+    costs: acc.costs + Number(row.costs),
+    grossProfit: acc.grossProfit + Number(row.grossProfit),
+    commissions: acc.commissions + Number(row.commissions),
+  }), { orders: 0, sales: 0, costs: 0, grossProfit: 0, commissions: 0 });
+  return { period: bucket, from, to, currency: "SYP", totals: { ...totals, netProfit: totals.grossProfit - totals.commissions }, rows: rows.map(row => ({ period: row.period, orders: Number(row.orders), sales: row.sales.toString(), costs: row.costs.toString(), grossProfit: row.grossProfit.toString(), commissions: row.commissions.toString(), netProfit: row.grossProfit.sub(row.commissions).toString() })) };
 });
 
 app.setErrorHandler((error, _request, reply) => {
