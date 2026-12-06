@@ -23,19 +23,25 @@ async function main() {
     if (!/^09\d{8}$/.test(adminPhone) || adminPassword.length < 12) {
       throw new Error("ADMIN_PHONE must be a Syrian mobile number and ADMIN_PASSWORD must be at least 12 characters.");
     }
-    const passwordHash = await bcrypt.hash(adminPassword, 12);
-    await prisma.user.upsert({
-      where: { phone: adminPhone },
-      update: { name: "مدير كازية", role: UserRole.ADMIN, passwordHash, isActive: true },
-      create: {
-        name: "مدير كازية",
-        phone: adminPhone,
-        passwordHash,
-        role: UserRole.ADMIN,
-        wallet: { create: { currency: "SYP" } },
-      },
-    });
-    console.log("Admin account configured from environment.");
+    const existingAdmin = await prisma.user.findUnique({ where: { phone: adminPhone } });
+    if (existingAdmin && existingAdmin.role !== UserRole.ADMIN) {
+      throw new Error("ADMIN_PHONE already belongs to a non-admin account. Choose a dedicated administrator phone.");
+    }
+    if (!existingAdmin) {
+      const passwordHash = await bcrypt.hash(adminPassword, 12);
+      await prisma.user.create({
+        data: {
+          name: "مدير كازية",
+          phone: adminPhone,
+          passwordHash,
+          role: UserRole.ADMIN,
+          wallet: { create: { currency: "SYP" } },
+        },
+      });
+      console.log("Initial administrator account created.");
+    } else {
+      console.log("Administrator already exists; password and account settings were not changed.");
+    }
   } else {
     console.log("Admin account not created: set ADMIN_PHONE and ADMIN_PASSWORD to bootstrap it.");
   }
