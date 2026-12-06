@@ -127,8 +127,8 @@ private fun UnitsScreen() {
                                     onClick = { chosen = d },
                                     label = {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("${d.category} وحدة", fontWeight = FontWeight.Bold)
-                                            Text("${fmt(d.price)} ل.س", style = MaterialTheme.typography.labelSmall)
+                                            Text("${fmt(d.price)} ل.س", fontWeight = FontWeight.Bold)
+                                            Text("${d.category} وحدة", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 )
