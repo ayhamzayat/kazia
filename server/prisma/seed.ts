@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 async function main() {
   const services = [
     { code: "SYRIATEL_UNITS", name: "شحن وحدات سيرياتيل", category: "اتصالات", provider: "SYRIATEL", isActive: false, requiresPhone: true },
-    { code: "MTN_UNITS", name: "شحن وحدات MTN", category: "اتصالات", provider: "SYRIATEL", isActive: false, requiresPhone: true },
+    { code: "MTN_UNITS", name: "شحن وحدات MTN", category: "اتصالات", provider: "MTN", isActive: false, requiresPhone: true },
   ];
   for (const service of services) {
     await prisma.service.upsert({
