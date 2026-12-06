@@ -6,3 +6,5 @@
 .credit-value{color:#16845b}.debit-value{color:#b44b45}.metric strong{display:block;font-size:23px;margin:9px 0}.metric small{color:#778397}
 
 .commission-field{display:flex;align-items:center;gap:6px;min-width:115px;font-size:12px;color:#778397}.commission-field input{width:72px;min-width:0;padding:7px;border:1px solid #dce3eb;border-radius:8px;background:#fff;color:#17233b}
+
+.agent-statement{margin-top:20px}.agent-statement .table-head{align-items:center}.agent-statement h3{margin:0 0 8px}.agent-statement .admin-grid{margin:18px 0}.agent-statement .data-row{grid-template-columns:minmax(150px,1.4fr) repeat(3,minmax(90px,.8fr))}.agent-statement .data-row strong{white-space:nowrap}@media(max-width:760px){.agent-statement .data-row{grid-template-columns:1fr 1fr}.agent-statement .data-row>div:first-child{grid-column:1/-1}}
