@@ -122,6 +122,12 @@ private fun UnitsScreen() {
     val valid = PhoneNumberValidator.isValidSyrianMobile(phone) && detectedCompany != null
     val fmt: (Double) -> String = { String.format(java.util.Locale.US, "%,.2f", it) }
     var pendingDial by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var permissionResult by remember { mutableStateOf<Map<String, Boolean>?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        permissionResult = grants
+    }
 
     fun openOnCarrier(code: String, targetCarrier: String): Boolean {
         val hasReadState = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
@@ -154,17 +160,19 @@ private fun UnitsScreen() {
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
+    LaunchedEffect(permissionResult) {
+        val grants = permissionResult
         val pending = pendingDial
-        pendingDial = null
-        if (grants[Manifest.permission.READ_PHONE_STATE] == true &&
-            grants[Manifest.permission.CALL_PHONE] == true && pending != null
-        ) {
-            openOnCarrier(pending.first, pending.second)
-        } else if (pending != null) {
-            info = "يلزم السماح بأذونات حالة الشرائح والاتصال حتى يختار التطبيق الشريحة المناسبة."
+        if (grants != null && pending != null) {
+            permissionResult = null
+            pendingDial = null
+            if (grants[Manifest.permission.READ_PHONE_STATE] == true &&
+                grants[Manifest.permission.CALL_PHONE] == true
+            ) {
+                openOnCarrier(pending.first, pending.second)
+            } else {
+                info = "يلزم السماح بأذونات حالة الشرائح والاتصال حتى يختار التطبيق الشريحة المناسبة."
+            }
         }
     }
 
