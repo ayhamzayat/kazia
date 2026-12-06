@@ -7,11 +7,9 @@ import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { PrismaClient, UserRole } from "@prisma/client";
-import { RtcProvider } from "./provider/types.js";
 
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true, trustProxy: true });
-const rtc = new RtcProvider();
 
 await app.register(helmet);
 await app.register(cors, {
@@ -46,14 +44,14 @@ async function requireAdmin(request: FastifyRequest) {
 app.get("/health", async () => ({
   status: "ok",
   service: "kazia-api",
-  provider: { name: rtc.name, configured: rtc.isConfigured() },
-  liveTopupsEnabled: rtc.isConfigured(),
+  architecture: "independent",
+  liveTopupsEnabled: false,
 }));
 
 app.post("/api/v1/auth/register", async (request, reply) => {
   const schema = z.object({
     name: z.string().min(2).max(80),
-    phone: z.string().regex(/^09\d{8}$/),
+    phone: z.string().regex(/^09\\d{8}$/),
     password: z.string().min(8).max(100),
   });
   const parsed = schema.safeParse(request.body);
@@ -77,7 +75,7 @@ app.post("/api/v1/auth/register", async (request, reply) => {
 });
 
 app.post("/api/v1/auth/login", async (request, reply) => {
-  const schema = z.object({ phone: z.string().regex(/^09\d{8}$/), password: z.string().min(1) });
+  const schema = z.object({ phone: z.string().regex(/^09\\d{8}$/), password: z.string().min(1) });
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو كلمة المرور غير صحيحة" });
 
@@ -119,14 +117,10 @@ app.post("/api/v1/orders", { preHandler: authenticate }, async (request, reply) 
   const service = await prisma.service.findUnique({ where: { id: parsed.data.serviceId } });
   if (!service || !service.isActive) return reply.code(404).send({ error: "الخدمة غير متاحة" });
 
-  // Prevent charging customers until the upstream merchant integration is verified.
-  if (service.provider === "RTC" && !rtc.isConfigured()) {
-    return reply.code(503).send({
-      error: "PROVIDER_NOT_CONFIGURED",
-      message: "الشحن المباشر غير مفعّل بعد. يلزم تفعيل حساب التاجر وربط بيانات API الرسمية.",
-    });
-  }
-  return reply.code(501).send({ error: "PROVIDER_ADAPTER_PENDING", message: "تم تجهيز واجهة الربط، ويحتاج تنفيذ الطلب إلى توثيق RTC المعتمد." });
+  return reply.code(503).send({
+    error: "DIRECT_PROVIDER_NOT_CONFIGURED",
+    message: "الشحن المباشر لهذه الشبكة غير مفعّل بعد. لن يتم خصم رصيد أو تسجيل نجاح قبل تجهيز قناة تنفيذ معتمدة.",
+  });
 });
 
 app.get("/api/v1/wallet", { preHandler: authenticate }, async (request, reply) => {
@@ -154,7 +148,7 @@ app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
     prisma.order.count(),
     prisma.order.count({ where: { status: "SUCCESS" } }),
   ]);
-  return { users, services, orders, successfulOrders, rtcConfigured: rtc.isConfigured() };
+  return { users, services, orders, successfulOrders };
 });
 
 app.setErrorHandler((error, _request, reply) => {
