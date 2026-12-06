@@ -37,8 +37,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Denomination(val category: Int, val price: Double)
-private data class Sale(val company: String, val phone: String, val category: Int, val price: Double, val time: String)
+private data class Denomination(val category: Double, val price: Double)
+private data class Sale(val company: String, val phone: String, val category: Double, val price: Double, val time: String)
 
 private val syr = listOf(
     5 to 3.84, 10 to 5.67, 15 to 9.61, 25 to 20.19, 30 to 25.96, 35 to 30.76,
@@ -49,7 +49,7 @@ private val syr = listOf(
     380 to 317.30, 450 to 370.19, 520 to 432.69, 580 to 480.76, 700 to 576.92,
     850 to 721.15, 950 to 769.23, 1150 to 951.92, 1250 to 1057.69,
     2300 to 1923.07, 2550 to 2115.38, 2900 to 2403.84
-).map { Denomination(it.first, it.second) }
+).map { Denomination(it.second, it.first.toDouble()) }
 
 private val mtn = listOf(
     15 to 12.0, 25 to 20.0, 30 to 25.0, 35 to 30.0, 45 to 35.0, 50 to 40.0,
@@ -137,7 +137,7 @@ private fun UnitsScreen() {
                         chosen?.let { d ->
                             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    PriceLine("فئة الوحدات", d.category.toString())
+                                    PriceLine("فئة الوحدات", fmt(d.category))
                                     PriceLine("السعر", fmt(d.price), true)
                                 }
                             }
@@ -166,7 +166,7 @@ private fun UnitsScreen() {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(sale.company, fontWeight = FontWeight.Bold)
                             Text("الرقم: ${sale.phone}")
-                            Text("الفئة: ${sale.category}  •  السعر: ${fmt(sale.price)}")
+                            Text("الفئة: ${fmt(sale.category)}  •  السعر: ${fmt(sale.price)}")
                             Text(sale.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -183,7 +183,7 @@ private fun UnitsScreen() {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     PriceLine("الشركة", company)
                     PriceLine("رقم الزبون", phone)
-                    PriceLine("الفئة", chosen?.category?.toString() ?: "-")
+                    PriceLine("الفئة", chosen?.let { fmt(it.category) } ?: "-")
                     PriceLine("السعر", chosen?.let { fmt(it.price) } ?: "-")
                     Text("أدخل رمز الموزّع لهذه العملية فقط. لن يتم حفظه.")
                     OutlinedTextField(
@@ -201,9 +201,9 @@ private fun UnitsScreen() {
                 Button(enabled = pin.isNotBlank() && chosen != null, onClick = {
                     val d = chosen ?: return@Button
                     val code = if (company == "سيرياتيل") {
-                        "*150*1*$pin*1*${d.category}*$phone*$phone#"
+                        "*150*1*$pin*1*${fmt(d.category)}*$phone*$phone#"
                     } else {
-                        "*150*$pin*$phone*${d.category}#"
+                        "*150*$pin*$phone*${fmt(d.category)}#"
                     }
                     val dialUri = Uri.parse("tel:" + Uri.encode(code, "*"))
                     try {
