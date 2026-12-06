@@ -10,10 +10,16 @@ type Overview = { users: number; services: number; orders: number; successfulOrd
 type LedgerEntry = { id: string; direction: "CREDIT" | "DEBIT"; type: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string; wallet: { currency: string; user: { id: string; name: string; phone: string } } };
 type FinancialReport = { period: string; from: string; to: string; currency: string; totals: { orders: number; sales: number; costs: number; grossProfit: number; commissions: number; netProfit: number }; rows: { period: string; orders: number; sales: string; costs: string; grossProfit: string; commissions: string; netProfit: string }[] };
 type LedgerSummary = { credits: { amount: string; count: number }; debits: { amount: string; count: number }; wallets: { balance: string; count: number }; currency: string };
-type AgentStatement = { agent: { id: string; name: string; phone: string; commissionRate: string; isActive: boolean; customersCount: number }; wallet: { balance: string; currency: string; updatedAt: string } | null; totals: { commissionAmount: string; grossProfitBase: string; commissionCount: number }; commissions: { id: string; amount: string; baseProfit: string; rate: string; createdAt: string; order: { id: string; recipient: string; sellPrice: string; costPrice: string; status: string; createdAt: string; service: { name: string; provider: string } } }[]; commissionLedger: { id: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string }[]; currency: string };
+type AgentStatement = { agent: { id: string; name: string; phone: string; commissionRate: string; isActive: boolean; customersCount: number }; customers?: { id: string; name: string; phone: string; isActive: boolean }[]; wallet: { balance: string; currency: string; updatedAt: string } | null; totals: { commissionAmount: string; grossProfitBase: string; commissionCount: number }; commissions: { id: string; amount: string; baseProfit: string; rate: string; createdAt: string; order: { id: string; recipient: string; sellPrice: string; costPrice: string; status: string; createdAt: string; service: { name: string; provider: string } } }[]; commissionLedger: { id: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string }[]; currency: string };
 
 function App() {
-  const [tab, setTab] = React.useState<"store" | "admin">("store");
+  const [tab, setTab] = React.useState<"store" | "admin" | "agent">("store");
+  const [agentToken, setAgentToken] = React.useState(() => sessionStorage.getItem("kazia_agent_token") || "");
+  const [agentUser, setAgentUser] = React.useState<User | null>(null);
+  const [agentLoginPhone, setAgentLoginPhone] = React.useState("");
+  const [agentPassword, setAgentPassword] = React.useState("");
+  const [agentStatementSelf, setAgentStatementSelf] = React.useState<AgentStatement | null>(null);
+  const [agentLoading, setAgentLoading] = React.useState(false);
   const [apiStatus, setApiStatus] = React.useState("جارٍ فحص الخادم...");
   const [services, setServices] = React.useState<Service[]>([]);
   const [phone, setPhone] = React.useState("");
@@ -55,6 +61,43 @@ function App() {
     return data;
   }
 
+  async function agentApi(path: string, init: RequestInit = {}) {
+    const response = await fetch(API + path, { ...init, headers: { "Content-Type": "application/json", ...(agentToken ? { Authorization: "Bearer " + agentToken } : {}), ...(init.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || "تعذر تنفيذ الطلب");
+    return data;
+  }
+
+  async function loginAgent(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setNotice("");
+    try {
+      const response = await fetch(API + "/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: agentLoginPhone, password: agentPassword }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "تعذر تسجيل الدخول");
+      if (result.user.role !== "AGENT") throw new Error("هذا الحساب ليس حساب وكيل.");
+      sessionStorage.setItem("kazia_agent_token", result.token);
+      setAgentToken(result.token); setAgentUser(result.user); setAgentPassword("");
+      setNotice("أهلاً بك في بوابة الوكيل");
+    } catch (e) { setError(e instanceof Error ? e.message : "فشل تسجيل دخول الوكيل"); }
+  }
+
+  async function loadAgentPortal() {
+    if (!agentToken) return;
+    setAgentLoading(true);
+    try {
+      const [me, statement] = await Promise.all([agentApi("/api/v1/me"), agentApi("/api/v1/agent/statement?limit=100")]);
+      if (me.role !== "AGENT" || statement.agent.id !== me.id) throw new Error("الحساب لا يملك صلاحية بوابة الوكيل");
+      setAgentUser(me); setAgentStatementSelf(statement); setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تحميل بيانات الوكيل");
+      sessionStorage.removeItem("kazia_agent_token"); setAgentToken(""); setAgentUser(null); setAgentStatementSelf(null);
+    } finally { setAgentLoading(false); }
+  }
+
+  function logoutAgent() {
+    sessionStorage.removeItem("kazia_agent_token"); setAgentToken(""); setAgentUser(null); setAgentStatementSelf(null); setAgentPassword(""); setNotice("تم تسجيل خروج الوكيل");
+  }
+
   async function login(e: React.FormEvent) {
     e.preventDefault(); setError("");
     try {
@@ -78,6 +121,7 @@ function App() {
   }
 
   React.useEffect(() => { if (tab === "admin" && token) void loadAdmin(); }, [tab, token]);
+  React.useEffect(() => { if (tab === "agent" && agentToken) void loadAgentPortal(); }, [tab, agentToken]);
   React.useEffect(() => { if (tab === "admin" && token && adminSection === "reports") void loadFinancialReport(); }, [tab, token, adminSection]);
 
   function openNewService() {
@@ -151,7 +195,7 @@ function App() {
   }
 
   return <div className="app-shell" dir="rtl">
-    <header className="topbar"><a className="brand" href="#"><span className="brand-mark">ك</span><span>كازية<small>منصتك للخدمات الرقمية</small></span></a><nav><button className={tab==="store"?"active":""} onClick={()=>setTab("store")}>المتجر</button><button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>لوحة الإدارة</button></nav><span className="online"><i/> {apiStatus}</span></header>
+    <header className="topbar"><a className="brand" href="#"><span className="brand-mark">ك</span><span>كازية<small>منصتك للخدمات الرقمية</small></span></a><nav><button className={tab==="store"?"active":""} onClick={()=>setTab("store")}>المتجر</button><button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>لوحة الإدارة</button><button className={tab==="agent"?"active":""} onClick={()=>{setError("");setNotice("");setTab("agent");}}>بوابة الوكيل</button></nav><span className="online"><i/> {apiStatus}</span></header>
     {tab === "store" ? <main>
       <section className="hero"><div><span className="eyebrow">منصة الشحن والخدمات الرقمية</span><h1>كل خدماتك الرقمية<br/><em>بمكان واحد.</em></h1><p>اشحن رصيدك، تابع طلباتك، وأدر محفظتك من تجربة واحدة سهلة وآمنة.</p><a className="primary" href="#services">استكشف الخدمات <b>←</b></a></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="phone-card"><div className="phone-head"><span>محفظة كازية</span><b>•••</b></div><small>الرصيد المتاح</small><strong>— — —</strong><div className="fake-bars"><i/><i/><i/><i/></div><div className="phone-foot"><span>خدماتك</span><span>الطلبات</span><span>المحفظة</span></div></div></div></section>
       <section className="status-banner"><span className="status-icon">i</span><div><b>المنصة قيد التجهيز</b><p>كتالوج الخدمات يعرض الخدمات المفعّلة إدارياً. تنفيذ الشحن الحقيقي متوقف إلى حين تأمين قناة تنفيذ رسمية ومصرّح بها.</p></div></section>
@@ -159,6 +203,18 @@ function App() {
         <div className="service-grid">{services.length ? services.map(s=><article className="service-card" key={s.id}><div className={"service-logo " + (s.provider==="MTN"?"mtn":"sy")}>{s.provider==="MTN"?"M":"S"}</div><h3>{s.name}</h3><p>{s.description || s.category}</p><span className="pill">{s.provider==="MTN"?"MTN":"سيرياتيل"} · {Number(s.price).toLocaleString("ar-SY")} ل.س</span></article>) : <div className="empty">لا توجد خدمات مفعّلة حالياً. ستظهر الخدمات هنا بعد إضافتها من لوحة الإدارة.</div>}</div>
       </section>
       <section className="section order-panel"><div><span className="eyebrow">شحن سريع</span><h2>ابدأ بطلب شحن</h2><p className="muted">تحديد الشبكة يتم تلقائياً من رقم المستلم عند إدخاله.</p></div><div className="form"><label>رقم المستلم</label><input value={phone} onChange={e=>detect(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr"/><div className="network-line">الشبكة المكتشفة: <b>{network || "بانتظار رقم صحيح"}</b></div><button disabled className="primary disabled">إنشاء الطلب غير متاح حتى تفعيل الشحن المباشر</button></div></section>
+    </main> : tab === "agent" ? <main className="admin-main agent-main">
+      {!agentToken ? <section className="login-card"><span className="eyebrow">بوابة مستقلة</span><h1>دخول الوكلاء</h1><p className="muted">سجّل الدخول بحساب الوكيل لعرض محفظتك وعمولاتك وزبائنك فقط.</p>{error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}<form className="form" onSubmit={loginAgent}><label>رقم الهاتف</label><input value={agentLoginPhone} onChange={e=>setAgentLoginPhone(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr" required/><label>كلمة المرور</label><input type="password" value={agentPassword} onChange={e=>setAgentPassword(e.target.value)} required/><button className="primary" type="submit">دخول بوابة الوكيل</button></form></section> : <section className="admin-area">
+        <div className="admin-title"><div><span className="eyebrow">الحساب الشخصي</span><h1>أهلاً {agentUser?.name || "بك"}</h1><p className="muted">بوابة الوكيل · {agentUser?.phone || ""}</p></div><div className="actions"><button className="outline" onClick={()=>void loadAgentPortal()}>تحديث البيانات</button><button className="outline" onClick={logoutAgent}>تسجيل الخروج</button></div></div>
+        {error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}
+        {agentLoading ? <div className="empty">جارٍ تحميل كشف حسابك...</div> : agentStatementSelf ? <>
+          <div className="status-banner"><span className="status-icon">✓</span><div><b>حساب الوكيل {agentStatementSelf.agent.isActive ? "فعّال" : "غير فعّال"}</b><p>نسبة عمولتك الحالية {Number(agentStatementSelf.agent.commissionRate).toLocaleString("ar-SY")}% · بياناتك خاصة بحسابك فقط.</p></div></div>
+          <div className="admin-grid"><div className="metric"><small>رصيد محفظتك</small><strong>{Number(agentStatementSelf.wallet?.balance ?? 0).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div><div className="metric"><small>إجمالي العمولات</small><strong>{Number(agentStatementSelf.totals.commissionAmount).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div><div className="metric"><small>عدد العمولات</small><strong>{agentStatementSelf.totals.commissionCount}</strong></div><div className="metric"><small>الزبائن المرتبطون</small><strong>{agentStatementSelf.agent.customersCount}</strong></div></div>
+          <section className="agent-portal-section"><div className="table-head"><h2>زبائني</h2><span className="muted">الزبائن المسجلون على حساب وكالتك</span></div><div className="data-list">{agentStatementSelf.customers?.length ? agentStatementSelf.customers.map(customer=><div className="data-row agent-customer-row" key={customer.id}><div><b>{customer.name}</b><small>{customer.phone}</small></div><span className={customer.isActive ? "state active-state" : "state"}>{customer.isActive ? "فعّال" : "متوقف"}</span></div>) : <div className="empty">لا يوجد زبائن مرتبطون بحسابك حالياً.</div>}</div></section>
+          <section className="agent-portal-section"><div className="table-head"><h2>سجل العمولات</h2><span className="muted">آخر {agentStatementSelf.commissions.length} عمولة</span></div><div className="data-list">{agentStatementSelf.commissions.length ? agentStatementSelf.commissions.map(c=><div className="data-row agent-commission-row" key={c.id}><div><b>{c.order.service.name} · {c.order.service.provider}</b><small>المستلم: {c.order.recipient} · {new Date(c.createdAt).toLocaleString("ar-SY")}</small></div><span>الطلب: {c.order.status}</span><span>هامش الربح: {Number(c.baseProfit).toLocaleString("ar-SY")} {agentStatementSelf.currency}</span><strong className="credit-value">+{Number(c.amount).toLocaleString("ar-SY")} {agentStatementSelf.currency}</strong></div>) : <div className="empty">لم تُسجّل عمولات لحسابك بعد.</div>}</div></section>
+          <p className="muted">العمولات تُضاف إلى المحفظة بعد تأكيد نجاح الطلب من قناة المزود الرسمية. الرصيد الحالي قد يتضمن حركات أخرى، وهذه البوابة للعرض فقط ولا تسمح بتعديل الرصيد أو العمولة.</p>
+        </> : <div className="empty">لا توجد بيانات لعرضها.</div>}
+      </section>}
     </main> : <main className="admin-main">
       {!token ? <section className="login-card"><span className="eyebrow">دخول آمن</span><h1>تسجيل دخول الإدارة</h1><p className="muted">استخدم حساباً يحمل صلاحية ADMIN للوصول إلى مركز التحكم.</p>{error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}<form className="form" onSubmit={login}><label>رقم الهاتف</label><input value={loginPhone} onChange={e=>setLoginPhone(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr" required/><label>كلمة المرور</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="primary" type="submit">تسجيل الدخول</button></form></section> : <section className="admin-area">
         <div className="admin-title"><div><span className="eyebrow">مركز التحكم</span><h1>مرحباً {adminUser?.name || "بك"}</h1><p className="muted">إدارة منصة كازية المستقلة</p></div><button className="outline" onClick={logout}>تسجيل الخروج</button></div>
