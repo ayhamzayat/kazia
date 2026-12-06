@@ -592,6 +592,37 @@ app.get("/api/v1/agent/statement", { preHandler: authenticate }, async (request,
   return statement;
 });
 
+app.get("/api/v1/agent/customers/:customerId/orders", { preHandler: authenticate }, async (request, reply) => {
+  if (request.authUser!.role !== UserRole.AGENT) return reply.code(403).send({ error: "هذه الخدمة مخصصة لحسابات الوكلاء" });
+  const params = z.object({ customerId: z.string().min(1) }).safeParse(request.params);
+  const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(request.query);
+  if (!params.success || !query.success) return reply.code(400).send({ error: "بيانات الطلب غير صحيحة" });
+
+  const agentId = request.authUser!.sub;
+  const [agent, customer] = await Promise.all([
+    prisma.user.findFirst({ where: { id: agentId, role: UserRole.AGENT, isActive: true }, select: { id: true } }),
+    prisma.user.findFirst({
+      where: { id: params.data.customerId, agentId, role: UserRole.CUSTOMER },
+      select: { id: true, name: true, phone: true, isActive: true },
+    }),
+  ]);
+  if (!agent) return reply.code(403).send({ error: "حساب الوكيل غير فعّال" });
+  // Return 404 for customers outside this agent's assignment to avoid account enumeration.
+  if (!customer) return reply.code(404).send({ error: "الزبون غير موجود ضمن زبائن وكالتك" });
+
+  const orders = await prisma.order.findMany({
+    where: { userId: customer.id },
+    select: {
+      id: true, recipient: true, amount: true, sellPrice: true, currency: true,
+      status: true, failureReason: true, createdAt: true, updatedAt: true,
+      service: { select: { name: true, provider: true, category: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: query.data.limit,
+  });
+  return { customer, orders };
+});
+
 app.get("/api/v1/admin/agents/:id/statement", { preHandler: requireAdmin }, async (request, reply) => {
   const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
   const query = z.object({
