@@ -123,6 +123,143 @@ app.post("/api/v1/orders", { preHandler: authenticate }, async (request, reply) 
   });
 });
 
+
+// Immutable internal wallet ledger. These endpoints move Kazia wallet balances only;
+// they do not call MTN, SYRIATEL, or any external top-up provider.
+app.get("/api/v1/wallet/transactions", { preHandler: authenticate }, async (request) => {
+  const wallet = await prisma.wallet.findUnique({ where: { userId: request.authUser!.sub } });
+  if (!wallet) return [];
+  return prisma.ledgerEntry.findMany({
+    where: { walletId: wallet.id },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+});
+
+app.post("/api/v1/wallet/transfers", { preHandler: authenticate }, async (request, reply) => {
+  const schema = z.object({
+    recipientPhone: z.string().regex(/^09\\d{8}$/),
+    amount: z.number().finite().positive().max(100000000000),
+    idempotencyKey: z.string().min(12).max(100),
+    description: z.string().trim().max(250).optional(),
+  }).strict();
+  const parsed = schema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "بيانات التحويل غير صحيحة", details: parsed.error.flatten() });
+  const senderId = request.authUser!.sub;
+  const [sender, recipient] = await Promise.all([
+    prisma.wallet.findUnique({ where: { userId: senderId } }),
+    prisma.wallet.findFirst({ where: { user: { phone: parsed.data.recipientPhone, isActive: true } } }),
+  ]);
+  if (!sender || !recipient) return reply.code(404).send({ error: "محفظة المرسل أو المستلم غير موجودة" });
+  if (sender.id === recipient.id) return reply.code(400).send({ error: "لا يمكن التحويل إلى محفظتك نفسها" });
+  if (sender.currency !== recipient.currency) return reply.code(409).send({ error: "عملة المحافظ غير متطابقة" });
+  const amount = new Prisma.Decimal(parsed.data.amount);
+  const groupId = parsed.data.idempotencyKey;
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const debit = await tx.wallet.updateMany({
+        where: { id: sender.id, balance: { gte: amount } },
+        data: { balance: { decrement: amount } },
+      });
+      if (debit.count !== 1) throw new Error("INSUFFICIENT_FUNDS");
+      await tx.wallet.update({ where: { id: recipient.id }, data: { balance: { increment: amount } } });
+      const [senderAfter, recipientAfter] = await Promise.all([
+        tx.wallet.findUniqueOrThrow({ where: { id: sender.id }, select: { balance: true } }),
+        tx.wallet.findUniqueOrThrow({ where: { id: recipient.id }, select: { balance: true } }),
+      ]);
+      const description = parsed.data.description ?? "تحويل رصيد داخلي";
+      const entries = await tx.ledgerEntry.createMany({ data: [
+        { walletId: sender.id, direction: "DEBIT", type: "TRANSFER", amount, balanceAfter: senderAfter.balance, idempotencyKey: groupId + ":debit", groupId, createdBy: senderId, description },
+        { walletId: recipient.id, direction: "CREDIT", type: "TRANSFER", amount, balanceAfter: recipientAfter.balance, idempotencyKey: groupId + ":credit", groupId, createdBy: senderId, description },
+      ] });
+      return { entries: entries.count, amount: amount.toString(), currency: sender.currency, groupId };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return reply.code(201).send({ success: true, ...result });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS") return reply.code(409).send({ error: "الرصيد غير كافٍ" });
+    if ((error as { code?: string }).code === "P2002") return reply.code(409).send({ error: "مفتاح العملية مستخدم مسبقاً؛ لم يتم تكرار التحويل" });
+    if ((error as { code?: string }).code === "P2034") return reply.code(409).send({ error: "تعارض مؤقت أثناء التحويل؛ أعد المحاولة بنفس مفتاح العملية" });
+    throw error;
+  }
+});
+
+app.post("/api/v1/admin/wallets/:userId/adjust", { preHandler: requireAdmin }, async (request, reply) => {
+  const params = z.object({ userId: z.string().min(1) }).safeParse(request.params);
+  const schema = z.object({
+    direction: z.enum(["CREDIT", "DEBIT"]),
+    amount: z.number().finite().positive().max(100000000000),
+    idempotencyKey: z.string().min(12).max(100),
+    description: z.string().trim().min(3).max(250),
+  }).strict();
+  const parsed = schema.safeParse(request.body);
+  if (!params.success || !parsed.success) return reply.code(400).send({ error: "بيانات حركة المحفظة غير صحيحة" });
+  const wallet = await prisma.wallet.findUnique({ where: { userId: params.data.userId } });
+  if (!wallet) return reply.code(404).send({ error: "محفظة المستخدم غير موجودة" });
+  const amount = new Prisma.Decimal(parsed.data.amount);
+  try {
+    const entry = await prisma.$transaction(async (tx) => {
+      const changed = await tx.wallet.updateMany({
+        where: { id: wallet.id, ...(parsed.data.direction === "DEBIT" ? { balance: { gte: amount } } : {}) },
+        data: { balance: parsed.data.direction === "CREDIT" ? { increment: amount } : { decrement: amount } },
+      });
+      if (changed.count !== 1) throw new Error("INSUFFICIENT_FUNDS");
+      const updated = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
+      return tx.ledgerEntry.create({
+        data: {
+          walletId: wallet.id,
+          direction: parsed.data.direction,
+          type: "ADMIN_ADJUSTMENT",
+          amount,
+          balanceAfter: updated.balance,
+          idempotencyKey: parsed.data.idempotencyKey,
+          groupId: parsed.data.idempotencyKey,
+          createdBy: request.authUser!.sub,
+          description: parsed.data.description,
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return reply.code(201).send(entry);
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS") return reply.code(409).send({ error: "الرصيد غير كافٍ للسحب" });
+    if ((error as { code?: string }).code === "P2002") return reply.code(409).send({ error: "مفتاح العملية مستخدم مسبقاً؛ لم يتم تكرار الحركة" });
+    if ((error as { code?: string }).code === "P2034") return reply.code(409).send({ error: "تعارض مؤقت؛ أعد المحاولة بنفس مفتاح العملية" });
+    throw error;
+  }
+});
+
+app.get("/api/v1/admin/ledger", { preHandler: requireAdmin }, async (request) => {
+  const query = z.object({
+    userId: z.string().optional(),
+    direction: z.enum(["CREDIT", "DEBIT"]).optional(),
+    type: z.enum(["ADMIN_ADJUSTMENT", "TRANSFER"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }).parse(request.query);
+  return prisma.ledgerEntry.findMany({
+    where: {
+      ...(query.userId ? { wallet: { userId: query.userId } } : {}),
+      ...(query.direction ? { direction: query.direction } : {}),
+      ...(query.type ? { type: query.type } : {}),
+    },
+    include: { wallet: { select: { user: { select: { id: true, name: true, phone: true } }, currency: true } } },
+    orderBy: { createdAt: "desc" },
+    take: query.limit,
+  });
+});
+
+app.get("/api/v1/admin/ledger/summary", { preHandler: requireAdmin }, async () => {
+  const [credits, debits, wallets] = await Promise.all([
+    prisma.ledgerEntry.aggregate({ where: { direction: "CREDIT" }, _sum: { amount: true }, _count: { _all: true } }),
+    prisma.ledgerEntry.aggregate({ where: { direction: "DEBIT" }, _sum: { amount: true }, _count: { _all: true } }),
+    prisma.wallet.aggregate({ _sum: { balance: true }, _count: { _all: true } }),
+  ]);
+  return {
+    credits: { amount: credits._sum.amount?.toString() ?? "0", count: credits._count._all },
+    debits: { amount: debits._sum.amount?.toString() ?? "0", count: debits._count._all },
+    wallets: { balance: wallets._sum.balance?.toString() ?? "0", count: wallets._count._all },
+    currency: "SYP",
+  };
+});
+
 app.get("/api/v1/wallet", { preHandler: authenticate }, async (request, reply) => {
   const wallet = await prisma.wallet.findUnique({
     where: { userId: request.authUser!.sub },
