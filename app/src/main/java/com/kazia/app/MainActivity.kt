@@ -118,7 +118,7 @@ private fun UnitsScreen() {
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("فئات الوحدات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                            Text("${{options.size} فئة", color = MaterialTheme.colorScheme.primary)
+                            Text("${options.size} فئة", color = MaterialTheme.colorScheme.primary)
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(options) { d ->
@@ -146,7 +146,7 @@ private fun UnitsScreen() {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("سجل العمليات", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("${{history.size} عملية", color = MaterialTheme.colorScheme.primary)
+                    Text("${history.size} عملية", color = MaterialTheme.colorScheme.primary)
                 }
             }
             if (history.isEmpty()) {
@@ -156,8 +156,8 @@ private fun UnitsScreen() {
                     Card(shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(sale.company, fontWeight = FontWeight.Bold)
-                            Text("الرقم: ${{sale.phone}")
-                            Text("الفئة: ${{sale.category}  •  السعر: ${{fmt(sale.price)}")
+                            Text("الرقم: ${sale.phone}")
+                            Text("الفئة: ${sale.category}  •  السعر: ${fmt(sale.price)}")
                             Text(sale.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -192,9 +192,9 @@ private fun UnitsScreen() {
                 Button(enabled = pin.isNotBlank() && chosen != null, onClick = {
                     val d = chosen ?: return@Button
                     val code = if (company == "سيرياتيل") {
-                        "*150*1*$pin*1*${{d.category}*$phone*$phone#"
+                        "*150*1*$pin*1*${d.category}*$phone*$phone#"
                     } else {
-                        "*150*$pin*$phone*${{d.category}#"
+                        "*150*$pin*$phone*${d.category}#"
                     }
                     val dialUri = Uri.parse("tel:" + Uri.encode(code, "*"))
                     try {
@@ -203,7 +203,7 @@ private fun UnitsScreen() {
                         history.add(0, Sale(company, phone, d.category, d.price, stamp))
                         info = "تم فتح شاشة الاتصال بالكود. راجع الرقم والفئة ثم اضغط اتصال. لا تعتبر العملية ناجحة إلا بعد ظهور تأكيد من الشركة."
                     } catch (e: Exception) {
-                        info = "تعذّر فتح شاشة الاتصال: ${{e.message ?: "غير معروف"}"
+                        info = "تعذّر فتح شاشة الاتصال: ${e.message ?: "غير معروف"}"
                     }
                     confirm = false
                     pin = ""
