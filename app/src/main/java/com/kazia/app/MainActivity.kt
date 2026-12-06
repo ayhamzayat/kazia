@@ -191,7 +191,7 @@ private fun KaziaScreen() {
                                     }
                                     val authToken = result.getString("token")
                                     accountName = result.optJSONObject("user")?.optString("name").orEmpty()
-                                    val profile = withContext(Dispatchers.IO) { apiRequest(baseUrl, "/api/v1/me", token = authToken) }
+                                    val profile = withContext(Dispatchers.IO) { JSONObject(apiRequest(baseUrl, "/api/v1/me", token = authToken)) }
                                     accountName = profile.optString("name", accountName)
                                     val wallet = profile.optJSONObject("wallet")
                                     balance = wallet?.optString("balance", "0") ?: "0"
@@ -213,7 +213,7 @@ private fun KaziaScreen() {
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !loading && baseUrl.startsWith("http") && phone.length == 10 && password.length >= 8 && (!registering || name.length >= 2)
+                            enabled = !loading && baseUrl.startsWith("https://") && phone.length == 10 && password.length >= 8 && (!registering || name.length >= 2)
                         ) { Text(if (loading) "جارٍ الاتصال..." else if (registering) "إنشاء حساب" else "تسجيل الدخول") }
                         TextButton(onClick = { registering = !registering }) {
                             Text(if (registering) "لدي حساب بالفعل" else "إنشاء حساب زبون جديد")
