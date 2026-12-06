@@ -25,7 +25,8 @@ function App() {
   const [orders, setOrders] = React.useState<Order[]>([]);
   const [adminServices, setAdminServices] = React.useState<Service[]>([]);
   const [adminSection, setAdminSection] = React.useState<"overview" | "services" | "users" | "orders">("overview");
-  const [editingService, setEditingService] = React.useState<Service | null>(null);\n  const [serviceEditorOpen, setServiceEditorOpen] = React.useState(false);
+  const [editingService, setEditingService] = React.useState<Service | null>(null);
+  const [serviceEditorOpen, setServiceEditorOpen] = React.useState(false);
   const [serviceForm, setServiceForm] = React.useState({ code: "", name: "", category: "اتصالات", provider: "MTN", description: "", price: "0", isActive: false, requiresPhone: true, denominations: "" });
 
   React.useEffect(() => {
