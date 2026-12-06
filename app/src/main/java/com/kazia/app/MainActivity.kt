@@ -122,7 +122,16 @@ private fun UnitsScreen() {
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(options) { d ->
-                                FilterChip(selected = chosen == d, onClick = { chosen = d }, label = { Text(d.category.toString()) })
+                                FilterChip(
+                                    selected = chosen == d,
+                                    onClick = { chosen = d },
+                                    label = {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("${d.category} وحدة", fontWeight = FontWeight.Bold)
+                                            Text("${fmt(d.price)} ل.س", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                )
                             }
                         }
                         chosen?.let { d ->
