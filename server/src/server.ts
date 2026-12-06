@@ -8,6 +8,15 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { PrismaClient, Prisma, UserRole, OrderStatus } from "@prisma/client";
 
+const nodeEnv = process.env.NODE_ENV ?? "development";
+const jwtSecret = process.env.JWT_SECRET ?? "";
+if (nodeEnv === "production" && jwtSecret.length < 32) {
+  throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production.");
+}
+if (nodeEnv !== "production" && !jwtSecret) {
+  console.warn("Using the development-only JWT secret. Set JWT_SECRET before deployment.");
+}
+
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true, trustProxy: true });
 
@@ -18,7 +27,7 @@ await app.register(cors, {
 });
 await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
 await app.register(jwt, {
-  secret: process.env.JWT_SECRET ?? "development-only-change-this-secret-before-deploying",
+  secret: jwtSecret || "development-only-change-this-secret-before-deploying",
 });
 
 type AuthUser = { sub: string; role: UserRole; phone: string };
@@ -41,12 +50,27 @@ async function requireAdmin(request: FastifyRequest) {
   }
 }
 
-app.get("/health", async () => ({
-  status: "ok",
-  service: "kazia-api",
-  architecture: "independent",
-  liveTopupsEnabled: false,
-}));
+app.get("/health", async (_request, reply) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return {
+      status: "ok",
+      database: "connected",
+      service: "kazia-api",
+      architecture: "independent",
+      liveTopupsEnabled: false,
+    };
+  } catch (error) {
+    app.log.error({ err: error }, "Database health check failed");
+    return reply.code(503).send({
+      status: "degraded",
+      database: "unavailable",
+      service: "kazia-api",
+      architecture: "independent",
+      liveTopupsEnabled: false,
+    });
+  }
+});
 
 app.post("/api/v1/auth/register", async (request, reply) => {
   const schema = z.object({

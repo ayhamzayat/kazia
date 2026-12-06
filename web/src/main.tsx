@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./style.css";
 
-const API = ((import.meta as any).env.VITE_API_URL || "http://localhost:8080").replace(/\/$/, "");
+const API = ((import.meta as any).env.VITE_API_URL || "").replace(/\/$/, "");
 type User = { id: string; name: string; phone: string; role: string; isActive: boolean; commissionRate?: string | number; agentId?: string | null; wallet?: { balance: string; currency: string } };
 type Service = { id: string; code: string; name: string; description?: string | null; category: string; provider: string; isActive: boolean; requiresPhone: boolean; price: string | number; costPrice?: string | number; denominations?: number[] | null };
 type Order = { id: string; recipient: string; amount: string; sellPrice: string; status: string; createdAt: string; failureReason?: string | null; user: { name: string; phone: string }; service: { name: string; provider: string } };

@@ -1,0 +1,57 @@
+name: Kazia web and API checks
+
+on:
+  push:
+    branches: [main, "fix/**"]
+    paths:
+      - "web/**"
+      - "server/**"
+      - ".github/workflows/web-api.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "server/**"
+      - ".github/workflows/web-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Build web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package.json
+      - name: Install dependencies
+        working-directory: web
+        run: npm install
+      - name: Type-check and build
+        working-directory: web
+        run: npm run build
+
+  api:
+    name: Generate Prisma client and build API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package.json
+      - name: Install dependencies
+        working-directory: server
+        run: npm install
+      - name: Generate Prisma client
+        working-directory: server
+        run: npx prisma generate
+      - name: Build API
+        working-directory: server
+        run: npm run build
