@@ -55,10 +55,10 @@ function App() {
   async function loadAdmin() {
     try {
       const [me, stats, svc, usr, ord, statsLedger, financeSummary] = await Promise.all([
-        api("/api/v1/me"), api("/api/v1/admin/overview"), api("/api/v1/admin/services"), api("/api/v1/admin/users"), api("/api/v1/admin/orders")
+        api("/api/v1/me"), api("/api/v1/admin/overview"), api("/api/v1/admin/services"), api("/api/v1/admin/users"), api("/api/v1/admin/orders"), api("/api/v1/admin/ledger?limit=100"), api("/api/v1/admin/ledger/summary")
       ]);
       if (me.role !== "ADMIN") throw new Error("الحساب لا يملك صلاحية المدير");
-      setAdminUser(me); setOverview(stats); setAdminServices(svc); setUsers(usr); setOrders(ord); setError("");
+      setAdminUser(me); setOverview(stats); setAdminServices(svc); setUsers(usr); setOrders(ord); setLedger(statsLedger); setLedgerSummary(financeSummary); setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تحميل بيانات الإدارة");
       if (String(e).includes("تسجيل الدخول") || String(e).includes("مصرح")) { sessionStorage.removeItem("kazia_admin_token"); setToken(""); setAdminUser(null); }
