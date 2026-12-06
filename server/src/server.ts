@@ -529,6 +529,7 @@ async function buildAgentStatement(agentId: string, from?: Date, to?: Date, limi
     select: {
       id: true, name: true, phone: true, commissionRate: true, isActive: true,
       wallet: { select: { balance: true, currency: true, updatedAt: true } },
+      customers: { select: { id: true, name: true, phone: true, isActive: true }, orderBy: { name: "asc" } },
       _count: { select: { customers: true } },
     },
   });
@@ -561,6 +562,7 @@ async function buildAgentStatement(agentId: string, from?: Date, to?: Date, limi
       commissionRate: agent.commissionRate.toString(), isActive: agent.isActive,
       customersCount: agent._count.customers,
     },
+    customers: agent.customers,
     wallet: agent.wallet ? {
       balance: agent.wallet.balance.toString(),
       currency: agent.wallet.currency,
