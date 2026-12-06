@@ -51,7 +51,7 @@ app.get("/health", async () => ({
 app.post("/api/v1/auth/register", async (request, reply) => {
   const schema = z.object({
     name: z.string().min(2).max(80),
-    phone: z.string().regex(/^09\\d{8}$/),
+    phone: z.string().regex(/^09\d{8}$/),
     password: z.string().min(8).max(100),
   });
   const parsed = schema.safeParse(request.body);
@@ -75,7 +75,7 @@ app.post("/api/v1/auth/register", async (request, reply) => {
 });
 
 app.post("/api/v1/auth/login", async (request, reply) => {
-  const schema = z.object({ phone: z.string().regex(/^09\\d{8}$/), password: z.string().min(1) });
+  const schema = z.object({ phone: z.string().regex(/^09\d{8}$/), password: z.string().min(1) });
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو كلمة المرور غير صحيحة" });
 
