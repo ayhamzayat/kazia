@@ -1,10 +1,18 @@
 package com.kazia.app
 
 import android.content.Intent
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -16,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +48,40 @@ class MainActivity : ComponentActivity() {
 
 private data class Denomination(val category: Double, val price: Double)
 private data class Sale(val company: String, val phone: String, val category: Double, val price: Double, val time: String)
+
+private fun detectSyrianCarrier(phone: String): String? {
+    val digits = phone.filter { it in '0'..'9' }
+    if (digits.length != 10 || !digits.startsWith("09")) return null
+    return when (digits.take(3)) {
+        "090", "093", "098", "099" -> "سيرياتيل"
+        "094", "095", "096" -> "MTN"
+        else -> null
+    }
+}
+
+private fun findPhoneAccountForCarrier(context: Context, carrier: String): android.telecom.PhoneAccountHandle? {
+    val subscriptions = SubscriptionManager.from(context).activeSubscriptionInfoList.orEmpty()
+    val telecom = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+    val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+    val accounts = telecom.callCapablePhoneAccounts
+
+    val matchingSubscription = subscriptions.firstOrNull { info ->
+        val perSim = telephony.createForSubscriptionId(info.subscriptionId)
+        val operatorCode = perSim.simOperator.orEmpty()
+        val names = "${info.carrierName} ${info.displayName} ${perSim.simOperatorName}".lowercase()
+        if (carrier == "سيرياتيل") {
+            (operatorCode.startsWith("417") && operatorCode.endsWith("01")) ||
+                names.contains("syriatel") || names.contains("سيرياتيل")
+        } else {
+            (operatorCode.startsWith("417") && operatorCode.endsWith("02")) ||
+                names.contains("mtn")
+        }
+    } ?: return null
+
+    return accounts.firstOrNull { account ->
+        TelephonyManager.getSubscriptionId(account) == matchingSubscription.subscriptionId
+    }
+}
 
 private val syr = listOf(
     5 to 3.84, 10 to 5.67, 15 to 9.61, 25 to 20.19, 30 to 25.96, 35 to 30.76,
@@ -66,7 +109,6 @@ private val mtn = listOf(
 @Composable
 private fun UnitsScreen() {
     val context = LocalContext.current
-    var company by remember { mutableStateOf("سيرياتيل") }
     var giftMode by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
@@ -74,9 +116,57 @@ private fun UnitsScreen() {
     var confirm by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<Sale>() }
+    val detectedCompany = detectSyrianCarrier(phone)
+    val company = detectedCompany ?: ""
     val options = if (company == "سيرياتيل") syr else mtn
-    val valid = PhoneNumberValidator.isValidSyrianMobile(phone)
+    val valid = PhoneNumberValidator.isValidSyrianMobile(phone) && detectedCompany != null
     val fmt: (Double) -> String = { String.format(java.util.Locale.US, "%,.2f", it) }
+    var pendingDial by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    fun openOnCarrier(code: String, targetCarrier: String): Boolean {
+        val hasReadState = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val hasCall = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        if (!hasReadState || !hasCall) {
+            pendingDial = code to targetCarrier
+            permissionLauncher.launch(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE))
+            return false
+        }
+        return try {
+            val phoneAccount = findPhoneAccountForCarrier(context, targetCarrier)
+            if (phoneAccount == null) {
+                info = "لم أجد شريحة فعّالة تابعة لـ $targetCarrier. تأكد أن الشريحتين مفعّلتان وأن اسم الشبكة ظاهر في إعدادات الهاتف."
+                false
+            } else {
+                val dialUri = Uri.parse("tel:" + Uri.encode(code, "*"))
+                val intent = Intent(Intent.ACTION_CALL, dialUri).apply {
+                    putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccount)
+                }
+                context.startActivity(intent)
+                info = "تم توجيه الطلب إلى شريحة $targetCarrier تلقائياً. راجع شاشة الشركة وأكّد العملية بنفسك."
+                true
+            }
+        } catch (e: SecurityException) {
+            info = "لم يسمح أندرويد باستخدام الشريحة: تحقق من أذونات الاتصال."
+            false
+        } catch (e: Exception) {
+            info = "تعذّر فتح خدمة الشبكة: ${e.message ?: "غير معروف"}"
+            false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val pending = pendingDial
+        pendingDial = null
+        if (grants[Manifest.permission.READ_PHONE_STATE] == true &&
+            grants[Manifest.permission.CALL_PHONE] == true && pending != null
+        ) {
+            openOnCarrier(pending.first, pending.second)
+        } else if (pending != null) {
+            info = "يلزم السماح بأذونات حالة الشرائح والاتصال حتى يختار التطبيق الشريحة المناسبة."
+        }
+    }
 
     Scaffold { inset ->
         LazyColumn(
@@ -100,11 +190,15 @@ private fun UnitsScreen() {
             item {
                 Card(shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(2.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Text("شركة الاتصالات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = company == "سيرياتيل", onClick = { company = "سيرياتيل"; chosen = null }, label = { Text("سيرياتيل") })
-                            FilterChip(selected = company == "MTN", onClick = { company = "MTN"; chosen = null }, label = { Text("MTN") })
-                        }
+                        Text("الشبكة", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Text(
+                            when {
+                                phone.length < 3 -> "أدخل رقم المستلم وسيحدد التطبيق الشبكة تلقائياً"
+                                detectedCompany != null -> "الشبكة المكتشفة: $detectedCompany"
+                                else -> "بادئة الرقم غير معروفة أو غير مدعومة حالياً"
+                            },
+                            color = if (detectedCompany != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text("نوع العملية", fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !giftMode, onClick = { giftMode = false }, label = { Text("شحن من خط الكازية") })
@@ -157,17 +251,11 @@ private fun UnitsScreen() {
                             ) { Text("متابعة لتنفيذ الشحن", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                             Text("سيتم فتح شاشة الاتصال بالكود لتراجعه وتضغط اتصال بنفسك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Text("سيتم إهداء الرصيد مباشرة من رصيد الشريحة العادية التي تختارها عند الاتصال. لا تحتاج إلى PIN موزّع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("سيختار التطبيق شريحة $company تلقائياً حسب رقم المستلم. لا تحتاج إلى PIN موزّع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Button(
                                 onClick = {
                                     val giftCode = if (company == "سيرياتيل") "*1233#" else "*181#"
-                                    val dialUri = Uri.parse("tel:" + Uri.encode(giftCode, "*"))
-                                    try {
-                                        context.startActivity(Intent(Intent.ACTION_DIAL, dialUri))
-                                        info = "اختر شريحة الموبايل العادية (وليس خط الكازية) ثم اتبع تعليمات الشركة لإدخال رقم المستلم والمبلغ وتأكيد الإهداء."
-                                    } catch (e: Exception) {
-                                        info = "تعذّر فتح شاشة الاتصال: ${e.message ?: "غير معروف"}"
-                                    }
+                                    openOnCarrier(giftCode, company)
                                 },
                                 modifier = Modifier.fillMaxWidth().height(54.dp),
                                 enabled = valid,
@@ -224,21 +312,16 @@ private fun UnitsScreen() {
                 }
             },
             confirmButton = {
-                Button(enabled = pin.isNotBlank() && chosen != null, onClick = {
+                Button(enabled = pin.isNotBlank() && chosen != null && company.isNotBlank(), onClick = {
                     val d = chosen ?: return@Button
                     val code = if (company == "سيرياتيل") {
                         "*150*1*$pin*1*${fmt(d.category)}*$phone*$phone#"
                     } else {
                         "*150*$pin*$phone*${fmt(d.category)}#"
                     }
-                    val dialUri = Uri.parse("tel:" + Uri.encode(code, "*"))
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_DIAL, dialUri))
+                    if (openOnCarrier(code, company)) {
                         val stamp = java.text.SimpleDateFormat("yyyy/MM/dd - HH:mm", java.util.Locale("ar")).format(java.util.Date())
                         history.add(0, Sale(company, phone, d.category, d.price, stamp))
-                        info = "تم فتح شاشة الاتصال بالكود. راجع الرقم والفئة ثم اضغط اتصال. لا تعتبر العملية ناجحة إلا بعد ظهور تأكيد من الشركة."
-                    } catch (e: Exception) {
-                        info = "تعذّر فتح شاشة الاتصال: ${e.message ?: "غير معروف"}"
                     }
                     confirm = false
                     pin = ""
