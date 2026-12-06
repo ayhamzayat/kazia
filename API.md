@@ -67,3 +67,9 @@ Every balance change and its ledger entry are committed in one serializable data
 - `GET /api/v1/admin/reports/financial?period=day|month&from=ISO&to=ISO` returns successful-order sales, recorded cost, gross profit, commissions, and net profit. Defaults to the last 30 days.
 - `POST /api/v1/internal/orders/:id/settle` is a private provider callback protected by `PROVIDER_WEBHOOK_SECRET`; it accepts only provider-reported `SUCCESS` or `FAILED`. Successful agent orders calculate commission as `max(sellPrice - costPrice, 0) * commissionRate / 100`, credit the agent wallet, and write a commission ledger entry in the same transaction. This endpoint remains disabled (503) until the secret and authorized provider integration are configured.
 - Service `costPrice` and order `costPrice` are wholesale-cost snapshots used for margin reporting. Configure costs before real order processing; historical orders default to zero cost.
+
+
+### Agent assignment
+
+- `PATCH /api/v1/admin/users/:id` also accepts `agentId` (an active AGENT account) to assign a customer to an agent, or `null` to unassign.
+- Commissions are credited to the assigned agent when that customer's order is confirmed successful by the authorized provider callback. Orders placed by an agent account itself also earn commission for that agent.
