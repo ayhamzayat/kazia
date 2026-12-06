@@ -159,8 +159,9 @@ app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
 
 app.setErrorHandler((error, _request, reply) => {
   app.log.error(error);
-  if (error.message === "FORBIDDEN") return reply.code(403).send({ error: "غير مصرح" });
-  if (error.message === "UNAUTHORIZED") return reply.code(401).send({ error: "يجب تسجيل الدخول" });
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === "FORBIDDEN") return reply.code(403).send({ error: "غير مصرح" });
+  if (message === "UNAUTHORIZED") return reply.code(401).send({ error: "يجب تسجيل الدخول" });
   return reply.code(500).send({ error: "حدث خطأ داخلي" });
 });
 
