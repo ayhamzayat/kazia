@@ -7,15 +7,49 @@ services:
       POSTGRES_DB: kazia
       POSTGRES_USER: kazia
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kazia_dev_password}
-    ports:
-      - "5432:5432"
     volumes:
       - kazia_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kazia -d kazia"]
       interval: 5s
       timeout: 5s
+      retries: 15
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: kazia-api
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATABASE_URL: postgresql://kazia:${POSTGRES_PASSWORD:-kazia_dev_password}@db:5432/kazia?schema=public
+      CORS_ORIGIN: ${KAZIA_WEB_ORIGIN:-http://localhost:8081}
+    command: ["sh", "-c", "npx prisma db push && node dist/server.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
       retries: 10
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: kazia-web
+    restart: unless-stopped
+    ports:
+      - "${KAZIA_WEB_PORT:-8081}:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   kazia_pgdata:
