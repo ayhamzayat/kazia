@@ -65,6 +65,7 @@ model Service {
   isActive        Boolean  @default(false)
   requiresPhone   Boolean  @default(true)
   denominations   Json?
+  price           Decimal  @default(0) @db.Decimal(18, 2)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   orders          Order[]
