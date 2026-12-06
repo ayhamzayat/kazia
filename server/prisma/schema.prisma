@@ -29,6 +29,7 @@ enum LedgerDirection {
 enum LedgerEntryType {
   ADMIN_ADJUSTMENT
   TRANSFER
+  COMMISSION
 }
 
 model User {
@@ -38,10 +39,12 @@ model User {
   passwordHash String
   role         UserRole @default(CUSTOMER)
   isActive     Boolean  @default(true)
+  commissionRate Decimal @default(0) @db.Decimal(5, 2)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   wallet       Wallet?
   orders       Order[]
+  commissions  AgentCommission[]
 }
 
 model Wallet {
@@ -77,6 +80,7 @@ model Service {
   requiresPhone   Boolean  @default(true)
   denominations   Json?
   price           Decimal  @default(0) @db.Decimal(18, 2)
+  costPrice       Decimal  @default(0) @db.Decimal(18, 2)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   orders          Order[]
@@ -89,6 +93,7 @@ model Order {
   recipient      String
   amount         Decimal     @db.Decimal(18, 2)
   sellPrice      Decimal     @db.Decimal(18, 2)
+  costPrice      Decimal     @default(0) @db.Decimal(18, 2)
   currency       String      @default("SYP")
   status         OrderStatus @default(PENDING)
   providerRef    String?     @unique
@@ -99,6 +104,7 @@ model Order {
   updatedAt      DateTime    @updatedAt
   user           User        @relation(fields: [userId], references: [id])
   service        Service     @relation(fields: [serviceId], references: [id])
+  commission     AgentCommission?
   @@index([userId, createdAt])
   @@index([status, createdAt])
 }
@@ -120,5 +126,21 @@ model LedgerEntry {
 
   @@index([walletId, createdAt])
   @@index([groupId])
+  @@index([createdAt])
+}
+
+
+model AgentCommission {
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  agentId   String
+  amount    Decimal  @db.Decimal(18, 2)
+  baseProfit Decimal @db.Decimal(18, 2)
+  rate      Decimal  @db.Decimal(5, 2)
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id])
+  agent     User     @relation(fields: [agentId], references: [id])
+
+  @@index([agentId, createdAt])
   @@index([createdAt])
 }
