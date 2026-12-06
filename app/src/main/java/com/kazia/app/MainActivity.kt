@@ -67,6 +67,7 @@ private val mtn = listOf(
 private fun UnitsScreen() {
     val context = LocalContext.current
     var company by remember { mutableStateOf("سيرياتيل") }
+    var giftMode by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<Denomination?>(null) }
@@ -104,51 +105,76 @@ private fun UnitsScreen() {
                             FilterChip(selected = company == "سيرياتيل", onClick = { company = "سيرياتيل"; chosen = null }, label = { Text("سيرياتيل") })
                             FilterChip(selected = company == "MTN", onClick = { company = "MTN"; chosen = null }, label = { Text("MTN") })
                         }
+                        Text("نوع العملية", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !giftMode, onClick = { giftMode = false }, label = { Text("شحن من خط الكازية") })
+                            FilterChip(selected = giftMode, onClick = { giftMode = true; chosen = null }, label = { Text("إهداء رصيد من خط عادي") })
+                        }
                         HorizontalDivider()
-                        Text("رقم الزبون", fontWeight = FontWeight.Bold)
+                        Text(if (giftMode) "رقم المستلم" else "رقم الزبون", fontWeight = FontWeight.Bold)
                         OutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it.filter(Char::isDigit).take(10) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("رقم الموبايل") },
+                            label = { Text(if (giftMode) "رقم الخط الذي تريد إهداءه" else "رقم الموبايل") },
                             placeholder = { Text("09xxxxxxxx") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             supportingText = { if (phone.isNotEmpty() && !valid) Text("تأكد من الرقم: 10 أرقام ويبدأ بـ 09") }
                         )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("فئات الوحدات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                            Text("${options.size} فئة", color = MaterialTheme.colorScheme.primary)
-                        }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(options) { d ->
-                                FilterChip(
-                                    selected = chosen == d,
-                                    onClick = { chosen = d },
-                                    label = {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("${fmt(d.price)} ل.س", fontWeight = FontWeight.Bold)
-                                            Text("${d.category} وحدة", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                )
+                        if (!giftMode) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("فئات الوحدات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                                Text("${options.size} فئة", color = MaterialTheme.colorScheme.primary)
                             }
-                        }
-                        chosen?.let { d ->
-                            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    PriceLine("فئة الوحدات", fmt(d.category))
-                                    PriceLine("السعر", fmt(d.price), true)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(options) { d ->
+                                    FilterChip(
+                                        selected = chosen == d,
+                                        onClick = { chosen = d },
+                                        label = {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text("${fmt(d.price)} ل.س", fontWeight = FontWeight.Bold)
+                                                Text("${d.category} وحدة", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    )
                                 }
                             }
-                        } ?: Text("اختر فئة الوحدات من القائمة", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(
-                            onClick = { confirm = true },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            enabled = valid && chosen != null,
-                            shape = RoundedCornerShape(16.dp)
-                        ) { Text("متابعة لتنفيذ الشحن", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-                        Text("سيتم فتح شاشة الاتصال بالكود لتراجعه وتضغط اتصال بنفسك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            chosen?.let { d ->
+                                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        PriceLine("فئة الوحدات", fmt(d.category))
+                                        PriceLine("السعر", fmt(d.price), true)
+                                    }
+                                }
+                            } ?: Text("اختر فئة الوحدات من القائمة", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(
+                                onClick = { confirm = true },
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                enabled = valid && chosen != null,
+                                shape = RoundedCornerShape(16.dp)
+                            ) { Text("متابعة لتنفيذ الشحن", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                            Text("سيتم فتح شاشة الاتصال بالكود لتراجعه وتضغط اتصال بنفسك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Text("سيتم إهداء الرصيد مباشرة من رصيد الشريحة العادية التي تختارها عند الاتصال. لا تحتاج إلى PIN موزّع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(
+                                onClick = {
+                                    val giftCode = if (company == "سيرياتيل") "*1233#" else "*181#"
+                                    val dialUri = Uri.parse("tel:" + Uri.encode(giftCode, "*"))
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_DIAL, dialUri))
+                                        info = "اختر شريحة الموبايل العادية (وليس خط الكازية) ثم اتبع تعليمات الشركة لإدخال رقم المستلم والمبلغ وتأكيد الإهداء."
+                                    } catch (e: Exception) {
+                                        info = "تعذّر فتح شاشة الاتصال: ${e.message ?: "غير معروف"}"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                enabled = valid,
+                                shape = RoundedCornerShape(16.dp)
+                            ) { Text("فتح خدمة إهداء الرصيد", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                            Text(if (company == "سيرياتيل") "رمز الإهداء: *1233#" else "رمز الإهداء: *181#", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -175,7 +201,7 @@ private fun UnitsScreen() {
         }
     }
 
-    if (confirm) {
+    if (confirm && !giftMode) {
         AlertDialog(
             onDismissRequest = { confirm = false; pin = "" },
             title = { Text("تأكيد الشحن") },
