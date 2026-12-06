@@ -77,6 +77,6 @@ Every balance change and its ledger entry are committed in one serializable data
 
 ### Agent account statements
 
-- `GET /api/v1/agent/statement` — authenticated AGENT-only statement for the signed-in agent. Optional query: `from`, `to` (ISO dates), and `limit` (1–200). Returns agent profile, assigned-customer count, current wallet balance, commission totals, commission history, and matching commission ledger entries.
+- `GET /api/v1/agent/statement` — authenticated AGENT-only statement for the signed-in agent. Optional query: `from`, `to` (ISO dates), and `limit` (1–200). Returns agent profile, assigned-customer count and assigned customers list (id, name, phone, active status), current wallet balance, commission totals, commission history, and matching commission ledger entries.
 - `GET /api/v1/admin/agents/:id/statement` — ADMIN-only version of the same statement for a selected agent; supports the same filters.
 - These endpoints are read-only and use the commission records and immutable wallet ledger. Commission amounts are credited to the agent wallet when a provider callback confirms a successful order; this is not an unpaid-liability or cash-settlement workflow. Wallet balance can also reflect other ledger movements.
