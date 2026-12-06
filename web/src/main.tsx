@@ -14,7 +14,14 @@ type AgentCustomerOrders = { customer: { id: string; name: string; phone: string
 type AgentStatement = { agent: { id: string; name: string; phone: string; commissionRate: string; isActive: boolean; customersCount: number }; customers?: { id: string; name: string; phone: string; isActive: boolean }[]; wallet: { balance: string; currency: string; updatedAt: string } | null; totals: { commissionAmount: string; grossProfitBase: string; commissionCount: number }; commissions: { id: string; amount: string; baseProfit: string; rate: string; createdAt: string; order: { id: string; recipient: string; sellPrice: string; costPrice: string; status: string; createdAt: string; service: { name: string; provider: string } } }[]; commissionLedger: { id: string; amount: string; balanceAfter: string; description?: string | null; createdAt: string }[]; currency: string };
 
 function App() {
-  const [tab, setTab] = React.useState<"store" | "admin" | "agent">("store");
+  const [tab, setTab] = React.useState<"store" | "customer" | "admin" | "agent">("store");
+  const [customerToken, setCustomerToken] = React.useState(() => sessionStorage.getItem("kazia_customer_token") || "");
+  const [customerUser, setCustomerUser] = React.useState<User | null>(null);
+  const [customerPhone, setCustomerPhone] = React.useState("");
+  const [customerPassword, setCustomerPassword] = React.useState("");
+  const [customerName, setCustomerName] = React.useState("");
+  const [customerRegister, setCustomerRegister] = React.useState(false);
+  const [customerOrders, setCustomerOrders] = React.useState<any[]>([]);
   const [agentToken, setAgentToken] = React.useState(() => sessionStorage.getItem("kazia_agent_token") || "");
   const [agentUser, setAgentUser] = React.useState<User | null>(null);
   const [agentLoginPhone, setAgentLoginPhone] = React.useState("");
@@ -62,6 +69,53 @@ function App() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || data.message || "تعذر تنفيذ الطلب");
     return data;
+  }
+
+  async function customerApi(path: string, init: RequestInit = {}) {
+    const response = await fetch(API + path, { ...init, headers: { "Content-Type": "application/json", ...(customerToken ? { Authorization: "Bearer " + customerToken } : {}), ...(init.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || "تعذر تنفيذ الطلب");
+    return data;
+  }
+
+  async function loginCustomer(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setNotice("");
+    try {
+      const path = customerRegister ? "/api/v1/auth/register" : "/api/v1/auth/login";
+      const payload = customerRegister
+        ? { name: customerName.trim(), phone: customerPhone, password: customerPassword }
+        : { phone: customerPhone, password: customerPassword };
+      const response = await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "تعذر تسجيل الدخول");
+      if (result.user.role !== "CUSTOMER") throw new Error("هذا القسم مخصص لحسابات الزبائن.");
+      sessionStorage.setItem("kazia_customer_token", result.token);
+      setCustomerToken(result.token); setCustomerUser(result.user); setCustomerPassword("");
+      const headers = { Authorization: "Bearer " + result.token };
+      const [meResponse, ordersResponse] = await Promise.all([
+        fetch(API + "/api/v1/me", { headers }), fetch(API + "/api/v1/orders", { headers })
+      ]);
+      const [me, history] = await Promise.all([meResponse.json(), ordersResponse.json()]);
+      if (!meResponse.ok || !ordersResponse.ok) throw new Error("تم تسجيل الدخول لكن تعذر تحميل بيانات الحساب.");
+      setCustomerUser(me); setCustomerOrders(Array.isArray(history) ? history : []);
+      setNotice(customerRegister ? "تم إنشاء حسابك بنجاح" : "أهلاً بعودتك");
+    } catch (e) { setError(e instanceof Error ? e.message : "تعذر تسجيل الدخول"); }
+  }
+
+  async function loadCustomer() {
+    if (!customerToken) return;
+    try {
+      const [me, history] = await Promise.all([customerApi("/api/v1/me"), customerApi("/api/v1/orders")]);
+      if (me.role !== "CUSTOMER") throw new Error("هذا الحساب ليس حساب زبون.");
+      setCustomerUser(me); setCustomerOrders(history);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تحميل حسابك");
+      sessionStorage.removeItem("kazia_customer_token"); setCustomerToken(""); setCustomerUser(null);
+    }
+  }
+
+  function logoutCustomer() {
+    sessionStorage.removeItem("kazia_customer_token"); setCustomerToken(""); setCustomerUser(null); setCustomerOrders([]); setCustomerPassword(""); setNotice("تم تسجيل الخروج");
   }
 
   async function agentApi(path: string, init: RequestInit = {}) {
@@ -132,6 +186,7 @@ function App() {
     }
   }
 
+  React.useEffect(() => { if (tab === "customer" && customerToken) void loadCustomer(); }, [tab, customerToken]);
   React.useEffect(() => { if (tab === "admin" && token) void loadAdmin(); }, [tab, token]);
   React.useEffect(() => { if (tab === "agent" && agentToken) void loadAgentPortal(); }, [tab, agentToken]);
   React.useEffect(() => { if (tab === "admin" && token && adminSection === "reports") void loadFinancialReport(); }, [tab, token, adminSection]);
@@ -207,7 +262,7 @@ function App() {
   }
 
   return <div className="app-shell" dir="rtl">
-    <header className="topbar"><a className="brand" href="#"><span className="brand-mark">ك</span><span>كازية<small>منصتك للخدمات الرقمية</small></span></a><nav><button className={tab==="store"?"active":""} onClick={()=>setTab("store")}>المتجر</button><button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>لوحة الإدارة</button><button className={tab==="agent"?"active":""} onClick={()=>{setError("");setNotice("");setTab("agent");}}>بوابة الوكيل</button></nav><span className="online"><i/> {apiStatus}</span></header>
+    <header className="topbar"><a className="brand" href="#"><span className="brand-mark">ك</span><span>كازية<small>منصتك للخدمات الرقمية</small></span></a><nav><button className={tab==="store"?"active":""} onClick={()=>setTab("store")}>المتجر</button><button className={tab==="customer"?"active":""} onClick={()=>{setError("");setNotice("");setTab("customer");}}>حسابي</button><button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>لوحة الإدارة</button><button className={tab==="agent"?"active":""} onClick={()=>{setError("");setNotice("");setTab("agent");}}>بوابة الوكيل</button></nav><span className="online"><i/> {apiStatus}</span></header>
     {tab === "store" ? <main>
       <section className="hero"><div><span className="eyebrow">منصة الشحن والخدمات الرقمية</span><h1>كل خدماتك الرقمية<br/><em>بمكان واحد.</em></h1><p>اشحن رصيدك، تابع طلباتك، وأدر محفظتك من تجربة واحدة سهلة وآمنة.</p><a className="primary" href="#services">استكشف الخدمات <b>←</b></a></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="phone-card"><div className="phone-head"><span>محفظة كازية</span><b>•••</b></div><small>الرصيد المتاح</small><strong>— — —</strong><div className="fake-bars"><i/><i/><i/><i/></div><div className="phone-foot"><span>خدماتك</span><span>الطلبات</span><span>المحفظة</span></div></div></div></section>
       <section className="status-banner"><span className="status-icon">i</span><div><b>المنصة قيد التجهيز</b><p>كتالوج الخدمات يعرض الخدمات المفعّلة إدارياً. تنفيذ الشحن الحقيقي متوقف إلى حين تأمين قناة تنفيذ رسمية ومصرّح بها.</p></div></section>
@@ -215,6 +270,8 @@ function App() {
         <div className="service-grid">{services.length ? services.map(s=><article className="service-card" key={s.id}><div className={"service-logo " + (s.provider==="MTN"?"mtn":"sy")}>{s.provider==="MTN"?"M":"S"}</div><h3>{s.name}</h3><p>{s.description || s.category}</p><span className="pill">{s.provider==="MTN"?"MTN":"سيرياتيل"} · {Number(s.price).toLocaleString("ar-SY")} ل.س</span></article>) : <div className="empty">لا توجد خدمات مفعّلة حالياً. ستظهر الخدمات هنا بعد إضافتها من لوحة الإدارة.</div>}</div>
       </section>
       <section className="section order-panel"><div><span className="eyebrow">شحن سريع</span><h2>ابدأ بطلب شحن</h2><p className="muted">تحديد الشبكة يتم تلقائياً من رقم المستلم عند إدخاله.</p></div><div className="form"><label>رقم المستلم</label><input value={phone} onChange={e=>detect(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr"/><div className="network-line">الشبكة المكتشفة: <b>{network || "بانتظار رقم صحيح"}</b></div><button disabled className="primary disabled">إنشاء الطلب غير متاح حتى تفعيل الشحن المباشر</button></div></section>
+    </main> : tab === "customer" ? <main className="admin-main">
+      {!customerToken ? <section className="login-card"><span className="eyebrow">حساب الزبون</span><h1>{customerRegister ? "إنشاء حساب جديد" : "تسجيل دخول الزبائن"}</h1><p className="muted">أنشئ حسابك لمتابعة محفظتك وطلباتك من كازية.</p>{error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}<form className="form" onSubmit={loginCustomer}>{customerRegister && <><label>الاسم</label><input value={customerName} onChange={e=>setCustomerName(e.target.value)} required minLength={2}/></>}<label>رقم الهاتف</label><input value={customerPhone} onChange={e=>setCustomerPhone(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr" required/><label>كلمة المرور</label><input type="password" value={customerPassword} onChange={e=>setCustomerPassword(e.target.value)} minLength={8} required/><button className="primary" type="submit">{customerRegister ? "إنشاء الحساب" : "تسجيل الدخول"}</button></form><button className="outline" onClick={()=>setCustomerRegister(!customerRegister)}>{customerRegister ? "لدي حساب بالفعل" : "إنشاء حساب زبون جديد"}</button></section> : <section className="admin-area"><div className="admin-title"><div><span className="eyebrow">حسابي</span><h1>أهلاً {customerUser?.name || "بك"}</h1><p className="muted">{customerUser?.phone}</p></div><div className="actions"><button className="outline" onClick={()=>void loadCustomer()}>تحديث</button><button className="outline" onClick={logoutCustomer}>تسجيل الخروج</button></div></div>{error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}<div className="admin-grid"><div className="metric"><small>رصيد المحفظة</small><strong>{Number(customerUser?.wallet?.balance ?? 0).toLocaleString("ar-SY")} {customerUser?.wallet?.currency || "SYP"}</strong></div><div className="metric"><small>عدد الطلبات</small><strong>{customerOrders.length}</strong></div></div><div className="status-banner"><span className="status-icon">i</span><div><b>الشحن المباشر غير مفعّل حالياً</b><p>يمكنك متابعة رصيدك وطلباتك. لن يتم خصم أي مبلغ أو تسجيل عملية شحن قبل ربط مزوّد رسمي.</p></div></div><section className="agent-portal-section"><div className="table-head"><h2>طلباتي</h2></div><div className="data-list">{customerOrders.length ? customerOrders.map(order=><div className="data-row" key={order.id}><div><b>{order.service?.name || "خدمة"}</b><small>المستلم: {order.recipient} · {new Date(order.createdAt).toLocaleString("ar-SY")}</small></div><span className="state">{order.status}</span><strong>{Number(order.sellPrice).toLocaleString("ar-SY")} {order.currency || "SYP"}</strong></div>) : <div className="empty">لا توجد طلبات مسجلة حتى الآن.</div>}</div></section></section>}
     </main> : tab === "agent" ? <main className="admin-main agent-main">
       {!agentToken ? <section className="login-card"><span className="eyebrow">بوابة مستقلة</span><h1>دخول الوكلاء</h1><p className="muted">سجّل الدخول بحساب الوكيل لعرض محفظتك وعمولاتك وزبائنك فقط.</p>{error && <div className="notice error">{error}</div>}{notice && <div className="notice">{notice}</div>}<form className="form" onSubmit={loginAgent}><label>رقم الهاتف</label><input value={agentLoginPhone} onChange={e=>setAgentLoginPhone(e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09xxxxxxxx" dir="ltr" required/><label>كلمة المرور</label><input type="password" value={agentPassword} onChange={e=>setAgentPassword(e.target.value)} required/><button className="primary" type="submit">دخول بوابة الوكيل</button></form></section> : <section className="admin-area">
         <div className="admin-title"><div><span className="eyebrow">الحساب الشخصي</span><h1>أهلاً {agentUser?.name || "بك"}</h1><p className="muted">بوابة الوكيل · {agentUser?.phone || ""}</p></div><div className="actions"><button className="outline" onClick={()=>void loadAgentPortal()}>تحديث البيانات</button><button className="outline" onClick={logoutAgent}>تسجيل الخروج</button></div></div>

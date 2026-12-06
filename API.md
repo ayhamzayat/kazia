@@ -49,10 +49,9 @@ These management endpoints do not perform telecom top-ups and do not mark an ord
 
 ## Internal wallet ledger
 
-All financial movements are internal Kazia wallet operations. They do not execute external telecom top-ups.
+All wallet movements are controlled by the administrator and recorded in the immutable ledger. Customer-to-customer wallet transfers are not supported. These movements do not execute external telecom top-ups.
 
 - `GET /api/v1/wallet/transactions` — latest 100 immutable ledger entries for the signed-in user's wallet.
-- `POST /api/v1/wallet/transfers` — transfer between active Kazia wallets. Body: `recipientPhone`, positive `amount`, unique `idempotencyKey` (12–100 chars), optional `description`. Both sides are recorded atomically.
 - `POST /api/v1/admin/wallets/:userId/adjust` — ADMIN-only credit/debit. Body: `direction` (`CREDIT` or `DEBIT`), positive `amount`, unique `idempotencyKey`, required `description`. Insufficient funds prevent debits.
 - `GET /api/v1/admin/ledger` — ADMIN-only ledger, optional `userId`, `direction`, `type`, and `limit` filters.
 - `GET /api/v1/admin/ledger/summary` — ADMIN-only aggregate credits, debits, and current wallet balances.

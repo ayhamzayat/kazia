@@ -10,7 +10,7 @@ import { PrismaClient, Prisma, UserRole, OrderStatus } from "@prisma/client";
 
 const nodeEnv = process.env.NODE_ENV ?? "development";
 const jwtSecret = process.env.JWT_SECRET ?? "";
-if (nodeEnv === "production" && jwtSecret.length < 32) {
+if (nodeEnv === "production" && (jwtSecret.length < 32 || /replace-with|change-this|development-only/i.test(jwtSecret))) {
   throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production.");
 }
 if (nodeEnv !== "production" && !jwtSecret) {
@@ -160,52 +160,7 @@ app.get("/api/v1/wallet/transactions", { preHandler: authenticate }, async (requ
   });
 });
 
-app.post("/api/v1/wallet/transfers", { preHandler: authenticate }, async (request, reply) => {
-  const schema = z.object({
-    recipientPhone: z.string().regex(/^09\d{8}$/),
-    amount: z.number().finite().positive().max(100000000000),
-    idempotencyKey: z.string().min(12).max(100),
-    description: z.string().trim().max(250).optional(),
-  }).strict();
-  const parsed = schema.safeParse(request.body);
-  if (!parsed.success) return reply.code(400).send({ error: "بيانات التحويل غير صحيحة", details: parsed.error.flatten() });
-  const senderId = request.authUser!.sub;
-  const [sender, recipient] = await Promise.all([
-    prisma.wallet.findUnique({ where: { userId: senderId } }),
-    prisma.wallet.findFirst({ where: { user: { phone: parsed.data.recipientPhone, isActive: true } } }),
-  ]);
-  if (!sender || !recipient) return reply.code(404).send({ error: "محفظة المرسل أو المستلم غير موجودة" });
-  if (sender.id === recipient.id) return reply.code(400).send({ error: "لا يمكن التحويل إلى محفظتك نفسها" });
-  if (sender.currency !== recipient.currency) return reply.code(409).send({ error: "عملة المحافظ غير متطابقة" });
-  const amount = new Prisma.Decimal(parsed.data.amount);
-  const groupId = parsed.data.idempotencyKey;
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const debit = await tx.wallet.updateMany({
-        where: { id: sender.id, balance: { gte: amount } },
-        data: { balance: { decrement: amount } },
-      });
-      if (debit.count !== 1) throw new Error("INSUFFICIENT_FUNDS");
-      await tx.wallet.update({ where: { id: recipient.id }, data: { balance: { increment: amount } } });
-      const [senderAfter, recipientAfter] = await Promise.all([
-        tx.wallet.findUniqueOrThrow({ where: { id: sender.id }, select: { balance: true } }),
-        tx.wallet.findUniqueOrThrow({ where: { id: recipient.id }, select: { balance: true } }),
-      ]);
-      const description = parsed.data.description ?? "تحويل رصيد داخلي";
-      const entries = await tx.ledgerEntry.createMany({ data: [
-        { walletId: sender.id, direction: "DEBIT", type: "TRANSFER", amount, balanceAfter: senderAfter.balance, idempotencyKey: groupId + ":debit", groupId, createdBy: senderId, description },
-        { walletId: recipient.id, direction: "CREDIT", type: "TRANSFER", amount, balanceAfter: recipientAfter.balance, idempotencyKey: groupId + ":credit", groupId, createdBy: senderId, description },
-      ] });
-      return { entries: entries.count, amount: amount.toString(), currency: sender.currency, groupId };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    return reply.code(201).send({ success: true, ...result });
-  } catch (error) {
-    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS") return reply.code(409).send({ error: "الرصيد غير كافٍ" });
-    if ((error as { code?: string }).code === "P2002") return reply.code(409).send({ error: "مفتاح العملية مستخدم مسبقاً؛ لم يتم تكرار التحويل" });
-    if ((error as { code?: string }).code === "P2034") return reply.code(409).send({ error: "تعارض مؤقت أثناء التحويل؛ أعد المحاولة بنفس مفتاح العملية" });
-    throw error;
-  }
-});
+// Wallet-to-wallet transfers are intentionally not supported.
 
 app.post("/api/v1/admin/wallets/:userId/adjust", { preHandler: requireAdmin }, async (request, reply) => {
   const params = z.object({ userId: z.string().min(1) }).safeParse(request.params);
@@ -719,9 +674,41 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(500).send({ error: "حدث خطأ داخلي" });
 });
 
+async function bootstrapAdmin() {
+  const phone = process.env.ADMIN_PHONE;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!phone && !password) {
+    app.log.warn("ADMIN_PHONE and ADMIN_PASSWORD are not set; no administrator bootstrap was performed.");
+    return;
+  }
+  if (!phone || !/^09\\d{8}$/.test(phone) || !password || password.length < 12) {
+    throw new Error("Set a valid ADMIN_PHONE (09xxxxxxxx) and ADMIN_PASSWORD (at least 12 characters) together.");
+  }
+  const existing = await prisma.user.findUnique({ where: { phone } });
+  if (existing) {
+    if (existing.role !== UserRole.ADMIN) {
+      throw new Error("ADMIN_PHONE already belongs to a non-admin account. Choose a dedicated administrator phone.");
+    }
+    app.log.info("Configured administrator account already exists.");
+    return;
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  await prisma.user.create({
+    data: {
+      name: "مدير كازية",
+      phone,
+      passwordHash,
+      role: UserRole.ADMIN,
+      wallet: { create: { currency: "SYP" } },
+    },
+  });
+  app.log.info("Initial administrator account created from environment configuration.");
+}
+
 const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? "0.0.0.0";
 try {
+  await bootstrapAdmin();
   await app.listen({ port, host });
 } catch (error) {
   app.log.error(error);

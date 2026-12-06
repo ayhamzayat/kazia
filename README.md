@@ -1,71 +1,63 @@
 # كازية | Kazia
 
-منصة مستقلة للخدمات الرقمية والشحن، تتكون من موقع زبائن، لوحة إدارة، خادم API، وتطبيق Android. كازية تدير خدماتها وأسعارها وطلباتها ومحافظها بشكل مستقل.
+منصة مستقلة لإدارة وبيع الخدمات الرقمية وشحن خطوط الاتصالات، تتكون من متجر إلكتروني، لوحة إدارة، بوابة وكلاء، خادم API، تطبيق Android، وقاعدة بيانات PostgreSQL.
 
-## مكونات المستودع
-- `app/`: تطبيق Android الحالي (Kotlin + Jetpack Compose).
-- `web/`: واجهة المتجر ولوحة الإدارة (React + Vite).
-- `server/`: خادم API (Fastify + TypeScript + Prisma).
-- `docker-compose.yml`: قاعدة بيانات PostgreSQL للتطوير المحلي.
+## مكونات المشروع
 
-## تشغيل قاعدة البيانات والخادم محلياً
-1. ثبّت Node.js 22 وDocker.
-2. من جذر المشروع شغّل:
+- `web/`: متجر الزبائن ولوحة الإدارة وبوابة الوكلاء (React + Vite).
+- `server/`: واجهة API والمصادقة والمحافظ والطلبات والدفتر المالي والتقارير (Fastify + TypeScript + Prisma).
+- `app/`: تطبيق Android يتصل بخادم Kazia API عبر HTTPS. لا يستخدم USSD أو أذونات الشرائح.
+- `docker-compose.yml`: تشغيل الموقع والخادم وقاعدة البيانات معاً.
+- `API.md`: توثيق مسارات API.
+
+## تشغيل كامل المنصة باستخدام Docker
+
+1. ثبّت Docker وDocker Compose.
+2. أنشئ ملفات الإعداد:
+
    ```bash
-   docker compose up -d db
-   ```
-3. جهّز الخادم:
-   ```bash
-   cd server
    cp .env.example .env
-   npm install
-   npx prisma generate
-   npx prisma db push
-   npm run db:seed
-   npm run dev
+   cp server/.env.example server/.env
    ```
-4. في طرفية ثانية شغّل الموقع:
+
+3. عدّل `.env` وضع كلمة مرور PostgreSQL طويلة وعشوائية.
+4. عدّل `server/.env` واضبط:
+   - `JWT_SECRET`: قيمة عشوائية سرية طويلة (32 حرفاً على الأقل)، وليست النص التجريبي.
+   - `ADMIN_PHONE`: رقم المدير بصيغة سورية مثل `09xxxxxxxx`.
+   - `ADMIN_PASSWORD`: كلمة مرور قوية لا تقل عن 12 حرفاً.
+   - لا تضع أسرار MTN أو سيرياتيل في ملفات الواجهة أو تطبيق Android.
+5. من جذر المشروع شغّل:
+
    ```bash
-   cd web
-   npm install
-   cp .env.example .env
-   npm run dev
+   docker compose up --build -d
    ```
 
-- الموقع: `http://localhost:5173`
-- فحص الخادم: `http://localhost:8080/health`
+6. افتح `http://localhost:8081`. فحص الخدمة متاح عبر `http://localhost:8081/health`.
 
-## استقلال الشحن
-كازية لا تعتمد على منصات إعادة بيع خارجية. الخطة هي ربط الخادم مباشرة بقنوات MTN وسيرياتيل الرسمية أو الموزعين المعتمدين، مع إبقاء بيانات الربط داخل الخادم فقط. عقد الربط الداخلي يدعم إضافة مزوّد مستقل لكل شبكة.
+Docker Compose ينتظر جاهزية PostgreSQL، يزامن مخطط Prisma، ثم يشغّل API. عند أول تشغيل ينشئ الخادم حساب المدير من `ADMIN_PHONE` و`ADMIN_PASSWORD`. لا يغيّر كلمة مرور حساب المدير الموجود عند إعادة التشغيل.
 
-الشحن الحقيقي لا يُفعّل قبل الحصول على صلاحية وواجهة ربط مباشرة موثوقة واختبارها. لا تُنشأ عمليات نجاح وهمية، ولا يُخصم رصيد العميل قبل تأكيد تنفيذ العملية وفق سياسة مالية واضحة.
+## تشغيل التطوير في GitHub Codespaces
 
-## مراحل التطوير
-1. تأسيس الخادم وقاعدة البيانات وواجهات الموقع.
-2. استكمال المصادقة ولوحة الإدارة وإدارة الخدمات والمحافظ والوكلاء.
-3. بناء تكاملات مباشرة ومصرّح بها مع MTN وسيرياتيل.
-4. ربط Android بواجهات Kazia API وإزالة USSD بعد نجاح التكامل.
-5. إضافة الاختبارات وسجل التدقيق والنسخ الاحتياطي ومراقبة العمليات قبل الإطلاق.
+قاعدة البيانات تحتاج PostgreSQL متاحاً للخادم. إذا كان Docker متاحاً في Codespace:
 
-## GitHub Codespaces
+```bash
+cd /workspaces/kazia
+docker compose up -d db
+```
 
-The Vite development server listens on `0.0.0.0:5173`. In Codespaces, open port 5173 from the Ports panel. The Vite config proxies `/api/*` and `/health` to the API at `127.0.0.1:8080`, so the browser can use the same Codespaces origin without hard-coding `localhost` in client requests.
-
-Run the API in a second terminal:
+جهّز الخادم في Terminal منفصل:
 
 ```bash
 cd /workspaces/kazia/server
 cp .env.example .env
-# Set DATABASE_URL to your reachable PostgreSQL instance.
-# Set a unique JWT_SECRET and a strong ADMIN_PASSWORD before starting.
+# عدّل DATABASE_URL وJWT_SECRET وADMIN_PHONE وADMIN_PASSWORD
 npm install
 npx prisma generate
 npx prisma db push
-npm run db:seed
 npm run dev
 ```
 
-Run the web app in the first terminal:
+وفي Terminal آخر شغّل الواجهة:
 
 ```bash
 cd /workspaces/kazia/web
@@ -73,6 +65,29 @@ npm install
 npm run dev
 ```
 
-The repository workflow `.github/workflows/web-api.yml` checks the web production build and API TypeScript build on relevant pushes and pull requests.
+افتح المنفذ 5173 من تبويب PORTS. إعداد Vite يمرّر `/api` و`/health` إلى الخادم على المنفذ 8080، لذلك لا يحتاج المتصفح إلى عنوان localhost منفصل.
 
-**Production readiness:** live MTN/Syriatel fulfillment is intentionally disabled until an authorized provider integration and credentials are supplied and verified. Do not use development credentials or demo wallet balances with real customers. Configure HTTPS, production secrets, managed PostgreSQL backups, monitoring, and operational reconciliation before launch.
+## الوظائف الحالية
+
+- تسجيل حساب زبون وتسجيل الدخول.
+- كتالوج الخدمات والأسعار مع تمييز MTN وسيرياتيل.
+- لوحة مدير لإدارة الخدمات والمستخدمين والوكلاء والطلبات والمحافظ.
+- بوابة وكيل مع كشف الحساب والعمولات والزبائن المعيّنين.
+- دفتر مالي غير قابل للتعديل من واجهة التطبيق، مع مفاتيح منع تكرار العمليات.
+- تقارير مالية وسجل طلبات.
+- تطبيق Android يتصل بـ API ويعرض الحساب والمحفظة والخدمات والطلبات.
+- لا توجد تحويلات رصيد بين محافظ الزبائن.
+
+## الشحن الحقيقي والاستقلال عن الوسطاء
+
+كازية مستقلة في إدارة المستخدمين والكتالوج والأسعار والمحافظ والطلبات. واجهة مزوّد الشحن الحقيقية لا تُفعّل إلا بعد الحصول على عقد وصلاحيات وبيانات API رسمية أو موزّع معتمد لكل شبكة، ثم تنفيذ واختبار adapter وعمليات الاستعلام والتسوية.
+
+حالياً طلبات الشحن ترجع حالة عدم توفر الخدمة (503) بأمان؛ لا يتم خصم رصيد ولا تسجيل نجاح وهمي. خدمات الكتالوج التجريبية تبدأ متوقفة. لا تعتبر المنصة جاهزة لقبول أموال أو عملاء حقيقيين قبل اكتمال تكامل المزود، HTTPS، النسخ الاحتياطي، المراقبة، واختبارات التسوية المالية.
+
+## فحوصات GitHub Actions
+
+- بناء تطبيق Android وإرفاق APK تجريبي كـ artifact.
+- بناء واجهة React.
+- توليد Prisma Client وبناء TypeScript API.
+
+راجع تبويب Actions في GitHub لمعرفة نتيجة آخر تشغيل.
