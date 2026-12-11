@@ -9,6 +9,8 @@ All request and response bodies use JSON. Authenticated endpoints require:
 - `GET /health` — Kazia API and database service status.
 - `GET /api/v1/services` — active services only.
 - `POST /api/v1/auth/register` — create a CUSTOMER account in the shared Kazia database. Production registration requires successful phone-ownership OTP verification.
+- `POST /api/v1/auth/otp/request` — request an SMS verification code for a Syrian mobile number when the Twilio Verify provider is configured.
+- `POST /api/v1/auth/otp/verify` — verify the SMS code and return a short-lived `verificationToken`; include this token in registration in production. Android registration now exposes this flow. Development mode may allow registration without the token; production rejects unverified phone numbers.
 - `POST /api/v1/auth/login` — shared login for CUSTOMER, AGENT, and ADMIN accounts; returns the account role and a 12-hour JWT. The website routes the signed-in user to the matching customer, agent, or admin area. Android and website use the same account database and credentials.
 
 ## Customer
