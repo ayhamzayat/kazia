@@ -15,3 +15,5 @@
 
 .customer-profile-editor{margin:22px 0 30px}.customer-profile-editor .table-head{margin-top:0}.customer-profile-editor .divider-line{height:1px;background:#e4e9ee;margin:22px 0}.customer-profile-editor .editor-grid{align-items:end}.customer-profile-editor input[readonly]{background:#f0f3f6;color:#788397;cursor:not-allowed}.customer-profile-editor .wide{grid-column:1/-1}.customer-profile-editor .primary{margin:0}.order-failure{grid-column:1/-1;color:#ad514b;font-size:11px}
 @media(max-width:760px){.customer-profile-editor .editor-grid{grid-template-columns:1fr}.customer-profile-editor .wide{grid-column:auto}.order-failure{grid-column:1/-1}}
+
+.verified-phone{color:#16845b;font-size:11px}.unverified-phone{color:#ad7a24;font-size:11px}
