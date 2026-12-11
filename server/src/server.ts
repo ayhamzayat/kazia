@@ -72,22 +72,93 @@ app.get("/health", async (_request, reply) => {
   }
 });
 
-app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
-  // A phone number alone does not prove ownership. Until an OTP/SMS provider is
-  // integrated and verified, public registration is blocked in production.
-  if (nodeEnv === "production") {
-    return reply.code(503).send({
-      error: "PHONE_VERIFICATION_REQUIRED",
-      message: "إنشاء الحسابات متوقف مؤقتاً حتى تفعيل التحقق من ملكية رقم الهاتف.",
-    });
+function normalizeSyrianPhone(phone: string) {
+  return "+963" + phone.slice(1);
+}
+
+function twilioVerifyConfigured() {
+  return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_VERIFY_SERVICE_SID);
+}
+
+async function twilioVerifyRequest(path: string, values: Record<string, string>) {
+  const accountSid = process.env.TWILIO_ACCOUNT_SID!;
+  const authToken = process.env.TWILIO_AUTH_TOKEN!;
+  const serviceSid = process.env.TWILIO_VERIFY_SERVICE_SID!;
+  const credentials = Buffer.from(accountSid + ":" + authToken).toString("base64");
+  const response = await fetch("https://verify.twilio.com/v2/Services/" + encodeURIComponent(serviceSid) + path, {
+    method: "POST",
+    headers: {
+      Authorization: "Basic " + credentials,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams(values),
+    signal: AbortSignal.timeout(12000),
+  });
+  const result = await response.json().catch(() => ({})) as { status?: string; message?: string; code?: number };
+  if (!response.ok) {
+    app.log.warn({ status: response.status, providerCode: result.code }, "SMS verification provider rejected request");
+    throw new Error("OTP_PROVIDER_REQUEST_FAILED");
   }
+  return result;
+}
+
+app.post("/api/v1/auth/otp/request", { config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } }, async (request, reply) => {
+  const parsed = z.object({ phone: z.string().regex(/^09\d{8}$/) }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف غير صحيح" });
+  if (!twilioVerifyConfigured()) {
+    return reply.code(503).send({ error: "OTP_PROVIDER_NOT_CONFIGURED", message: "خدمة إرسال رمز التحقق غير مهيأة حالياً." });
+  }
+  try {
+    await twilioVerifyRequest("/Verifications", { To: normalizeSyrianPhone(parsed.data.phone), Channel: "sms" });
+    return reply.code(202).send({ success: true, message: "إذا كان الرقم مؤهلاً لاستقبال الرسائل فسيصلك رمز التحقق." });
+  } catch {
+    return reply.code(502).send({ error: "OTP_DELIVERY_FAILED", message: "تعذر إرسال رمز التحقق حالياً. حاول لاحقاً." });
+  }
+});
+
+app.post("/api/v1/auth/otp/verify", { config: { rateLimit: { max: 5, timeWindow: "10 minutes" } } }, async (request, reply) => {
+  const parsed = z.object({ phone: z.string().regex(/^09\d{8}$/), code: z.string().regex(/^\d{4,10}$/) }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو رمز التحقق غير صحيح" });
+  if (!twilioVerifyConfigured()) return reply.code(503).send({ error: "OTP_PROVIDER_NOT_CONFIGURED" });
+  try {
+    const result = await twilioVerifyRequest("/VerificationCheck", {
+      To: normalizeSyrianPhone(parsed.data.phone),
+      Code: parsed.data.code,
+    });
+    if (result.status !== "approved") return reply.code(400).send({ error: "رمز التحقق غير صحيح أو منتهي الصلاحية" });
+    const verificationToken = app.jwt.sign(
+      { purpose: "phone_verification", phone: parsed.data.phone },
+      { expiresIn: "10m" },
+    );
+    return { verified: true, verificationToken };
+  } catch {
+    return reply.code(502).send({ error: "OTP_VERIFICATION_UNAVAILABLE", message: "تعذر التحقق من الرمز حالياً." });
+  }
+});
+
+app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
   const schema = z.object({
     name: z.string().min(2).max(80),
     phone: z.string().regex(/^09\d{8}$/),
     password: z.string().min(8).max(100),
+    verificationToken: z.string().min(20).max(2000).optional(),
   });
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "بيانات التسجيل غير صحيحة", details: parsed.error.flatten() });
+
+  if (nodeEnv === "production") {
+    if (!parsed.data.verificationToken || !twilioVerifyConfigured()) {
+      return reply.code(403).send({ error: "PHONE_VERIFICATION_REQUIRED", message: "تحقق من ملكية رقم الهاتف قبل إنشاء الحساب." });
+    }
+    try {
+      const verification = app.jwt.verify<{ purpose: string; phone: string }>(parsed.data.verificationToken);
+      if (verification.purpose !== "phone_verification" || verification.phone !== parsed.data.phone) {
+        return reply.code(403).send({ error: "PHONE_VERIFICATION_REQUIRED", message: "رمز التحقق لا يطابق رقم الهاتف." });
+      }
+    } catch {
+      return reply.code(403).send({ error: "PHONE_VERIFICATION_EXPIRED", message: "انتهت صلاحية التحقق. أعد تأكيد رقم الهاتف." });
+    }
+  }
 
   const existing = await prisma.user.findUnique({ where: { phone: parsed.data.phone } });
   if (existing) return reply.code(409).send({ error: "رقم الهاتف مسجل مسبقاً" });
@@ -280,7 +351,7 @@ app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
 app.get("/api/v1/admin/system/readiness", { preHandler: requireAdmin }, async () => ({
   environment: nodeEnv,
   database: "connected",
-  customerPhoneVerification: "not_implemented",
+  customerPhoneVerification: twilioVerifyConfigured() ? "twilio_verify_configured" : "not_configured",
   carriers: {
     MTN: { adapter: "not_implemented", authorizedCredentials: "not_configured", liveTopups: false },
     SYRIATEL: { adapter: "not_implemented", authorizedCredentials: "not_configured", liveTopups: false },
