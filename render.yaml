@@ -1,5 +1,5 @@
 # Render Blueprint for Kazia (free preview hosting)
-# This is for testing and preview only, not production financial workloads.
+# Preview only; not approved for real financial workloads.
 services:
   - type: web
     name: kazia-api-ayhamzayat
@@ -18,7 +18,7 @@ services:
       - key: PORT
         value: 10000
       - key: CORS_ORIGIN
-        value: https://kazia-web-ayhamzayat.onrender.com
+        value: https://kazia.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL
@@ -31,7 +31,7 @@ services:
         sync: false
 
   - type: web
-    name: kazia-web-ayhamzayat
+    name: kazia
     runtime: static
     buildCommand: npm install && npm run build
     staticPublishPath: ./dist
