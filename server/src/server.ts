@@ -103,16 +103,35 @@ async function twilioVerifyRequest(path: string, values: Record<string, string>)
 }
 
 app.post("/api/v1/auth/otp/request", { config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } }, async (request, reply) => {
-  const parsed = z.object({ phone: z.string().regex(/^09\d{8}$/) }).safeParse(request.body);
-  if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف غير صحيح" });
+  const parsed = z.object({
+    phone: z.string().regex(/^09\\d{8}$/),
+    channel: z.enum(["auto", "whatsapp", "sms"]).default("auto"),
+  }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو قناة الإرسال غير صحيحة" });
   if (!twilioVerifyConfigured()) {
-    return reply.code(503).send({ error: "OTP_PROVIDER_NOT_CONFIGURED", message: "خدمة إرسال رمز التحقق غير مهيأة حالياً." });
+    return reply.code(503).send({
+      error: "OTP_PROVIDER_NOT_CONFIGURED",
+      message: "إرسال رموز التحقق غير مفعّل بعد. لم يتم إرسال أي رسالة؛ يلزم إعداد مزوّد معتمد.",
+      availableChannels: ["whatsapp", "sms"],
+    });
   }
+  const to = normalizeSyrianPhone(parsed.data.phone);
   try {
-    await twilioVerifyRequest("/Verifications", { To: normalizeSyrianPhone(parsed.data.phone), Channel: "sms" });
-    return reply.code(202).send({ success: true, message: "إذا كان الرقم مؤهلاً لاستقبال الرسائل فسيصلك رمز التحقق." });
+    let usedChannel: "whatsapp" | "sms" = parsed.data.channel === "sms" ? "sms" : "whatsapp";
+    try {
+      await twilioVerifyRequest("/Verifications", { To: to, Channel: usedChannel });
+    } catch (error) {
+      if (parsed.data.channel !== "auto" || usedChannel !== "whatsapp") throw error;
+      usedChannel = "sms";
+      await twilioVerifyRequest("/Verifications", { To: to, Channel: "sms" });
+    }
+    return reply.code(202).send({
+      success: true,
+      channel: usedChannel,
+      message: usedChannel === "whatsapp" ? "تم طلب رمز التحقق عبر واتساب." : "تم طلب رمز التحقق عبر SMS.",
+    });
   } catch {
-    return reply.code(502).send({ error: "OTP_DELIVERY_FAILED", message: "تعذر إرسال رمز التحقق حالياً. حاول لاحقاً." });
+    return reply.code(502).send({ error: "OTP_DELIVERY_FAILED", message: "تعذر إرسال رمز التحقق عبر القنوات المتاحة. حاول لاحقاً." });
   }
 });
 
