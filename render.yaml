@@ -1,0 +1,47 @@
+# Render Blueprint for Kazia (free preview hosting)
+# This is for testing and preview only, not production financial workloads.
+services:
+  - type: web
+    name: kazia-api-ayhamzayat
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerContext: ./server
+    dockerfilePath: ./server/Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    startCommand: npx prisma migrate deploy && node dist/server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
+      - key: CORS_ORIGIN
+        value: https://kazia-web-ayhamzayat.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  - type: web
+    name: kazia-web-ayhamzayat
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    rootDir: web
+    autoDeploy: true
+    envVars:
+      - key: VITE_API_URL
+        value: https://kazia-api-ayhamzayat.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
