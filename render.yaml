@@ -9,7 +9,6 @@ services:
     dockerContext: ./server
     dockerfilePath: ./server/Dockerfile
     healthCheckPath: /health
-    startCommand: npx prisma migrate deploy && node dist/server.js
     envVars:
       - key: NODE_ENV
         value: production
