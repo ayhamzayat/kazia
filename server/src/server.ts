@@ -367,6 +367,21 @@ app.get("/api/v1/orders", { preHandler: authenticate }, async (request) => {
   });
 });
 
+// Customer order details are scoped to the authenticated owner. Returning 404
+// for another user's order avoids exposing whether that order ID exists.
+app.get("/api/v1/orders/:id", { preHandler: authenticate }, async (request, reply) => {
+  const params = z.object({ id: z.string().min(1).max(100) }).safeParse(request.params);
+  if (!params.success) return reply.code(404).send({ error: "الطلب غير موجود" });
+  const order = await prisma.order.findFirst({
+    where: { id: params.data.id, userId: request.authUser!.sub },
+    include: {
+      service: { select: { name: true, provider: true, category: true } },
+    },
+  });
+  if (!order) return reply.code(404).send({ error: "الطلب غير موجود" });
+  return order;
+});
+
 app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
   const [users, services, orders, successfulOrders] = await Promise.all([
     prisma.user.count(),
