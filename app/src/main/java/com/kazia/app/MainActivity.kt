@@ -95,6 +95,9 @@ private fun KaziaScreen() {
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var registering by remember { mutableStateOf(false) }
+    var otpCode by remember { mutableStateOf("") }
+    var verificationToken by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf<String?>(null) }
     var accountName by remember { mutableStateOf("") }
     var balance by remember { mutableStateOf("—") }
@@ -171,7 +174,7 @@ private fun KaziaScreen() {
                 }
                 if (token == null) {
                     item {
-                        OutlinedTextField(value = phone, onValueChange = { phone = it.filter(Char::isDigit).take(10) },
+                        OutlinedTextField(value = phone, onValueChange = { phone = it.filter(Char::isDigit).take(10); otpCode = ""; verificationToken = ""; otpSent = false },
                             modifier = Modifier.fillMaxWidth(), label = { Text("رقم الهاتف") }, placeholder = { Text("09xxxxxxxx") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
                         if (registering) OutlinedTextField(value = name, onValueChange = { name = it },
@@ -179,12 +182,58 @@ private fun KaziaScreen() {
                         OutlinedTextField(value = password, onValueChange = { password = it },
                             modifier = Modifier.fillMaxWidth(), label = { Text("كلمة المرور") }, singleLine = true,
                             visualTransformation = PasswordVisualTransformation())
+                        if (registering) {
+                            Text("تأكيد ملكية رقم الهاتف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = {
+                                    runTask {
+                                        withContext(Dispatchers.IO) {
+                                            apiRequest(baseUrl, "/api/v1/auth/otp/request", "POST",
+                                                body = JSONObject().put("phone", phone))
+                                        }
+                                        otpSent = true
+                                        verificationToken = ""
+                                        message = "تم طلب رمز التحقق. إذا كانت خدمة الرسائل مهيأة سيصلك الرمز."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !loading && baseUrl.startsWith("https://") && phone.length == 10
+                            ) { Text(if (otpSent) "إعادة إرسال رمز التحقق" else "إرسال رمز التحقق SMS") }
+                            if (otpSent) {
+                                OutlinedTextField(
+                                    value = otpCode,
+                                    onValueChange = { otpCode = it.filter(Char::isDigit).take(10); verificationToken = "" },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("رمز التحقق") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        runTask {
+                                            val verified = withContext(Dispatchers.IO) {
+                                                JSONObject(apiRequest(baseUrl, "/api/v1/auth/otp/verify", "POST",
+                                                    body = JSONObject().put("phone", phone).put("code", otpCode)))
+                                            }
+                                            verificationToken = verified.optString("verificationToken")
+                                            if (verificationToken.isBlank()) throw Exception("لم يتم تأكيد رقم الهاتف.")
+                                            message = "تم تأكيد رقم الهاتف. أكمل إنشاء الحساب."
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !loading && otpCode.length in 4..10 && verificationToken.isBlank()
+                                ) { Text("تأكيد الرمز") }
+                                if (verificationToken.isNotBlank()) {
+                                    Text("تم التحقق من رقم الهاتف بنجاح.", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                         Button(
                             onClick = {
                                 prefs.edit().putString("api_url", baseUrl.trimEnd('/')).apply()
                                 runTask {
                                     val body = JSONObject().put("phone", phone).put("password", password)
-                                    if (registering) body.put("name", name)
+                                    if (registering) { body.put("name", name); if (verificationToken.isNotBlank()) body.put("verificationToken", verificationToken) }
                                     val result = withContext(Dispatchers.IO) {
                                         JSONObject(apiRequest(baseUrl, if (registering) "/api/v1/auth/register" else "/api/v1/auth/login",
                                             "POST", body = body))
@@ -215,7 +264,7 @@ private fun KaziaScreen() {
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !loading && baseUrl.startsWith("https://") && phone.length == 10 && password.length >= 8 && (!registering || name.length >= 2)
                         ) { Text(if (loading) "جارٍ الاتصال..." else if (registering) "إنشاء حساب" else "تسجيل الدخول") }
-                        TextButton(onClick = { registering = !registering }) {
+                        TextButton(onClick = { registering = !registering; otpCode = ""; verificationToken = ""; otpSent = false }) {
                             Text(if (registering) "لدي حساب بالفعل" else "إنشاء حساب زبون جديد")
                         }
                     }
