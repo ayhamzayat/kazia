@@ -8,7 +8,7 @@ All request and response bodies use JSON. Authenticated endpoints require:
 ## Public
 - `GET /health` — Kazia API and database service status.
 - `GET /api/v1/services` — active services only.
-- `POST /api/v1/auth/register` — create customer account in development only. Production registration returns 503 until real phone-ownership OTP verification is implemented.
+- `POST /api/v1/auth/register` — create a customer account. Production requires a valid, matching phone-verification token from the OTP endpoints.
 - `POST /api/v1/auth/login` — login and receive a 12-hour JWT.
 
 ## Customer
@@ -90,3 +90,18 @@ Every balance change and its ledger entry are committed in one serializable data
 - Production `POST /api/v1/auth/register` requires the matching `verificationToken`. Verification tokens expire after 10 minutes.
 - Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` as server environment secrets. Never commit real values or expose them to the browser or Android application.
 - Syrian local numbers in the `09xxxxxxxx` format are converted to the international `+9639xxxxxxxx` format before requesting verification. Confirm that the chosen SMS provider and account are authorized and can deliver to the intended destination before enabling production signup.
+
+
+## Provider adapter contract (implementation gate)
+
+The TypeScript contract lives in `server/src/provider/types.ts`. It is an interface only; there is no live MTN or SYRIATEL adapter in this repository yet.
+
+- Provider outcomes are `PENDING`, `SUCCEEDED`, `FAILED`, or `UNKNOWN`. A timeout, connection reset, malformed response, or uncertain provider response must be treated as `UNKNOWN`, not as a failure and never as success.
+- Every submission uses the immutable Kazia order ID as `clientReference` and a stable `idempotencyKey`. Retries must reuse both values. A provider adapter must pass the idempotency key to the provider when the official API supports it.
+- Pending/unknown orders require a provider status query and reconciliation process before any final settlement.
+- Webhooks must be verified against the exact raw request bytes using the provider's documented signature scheme. Verification must enforce timestamp tolerance and unique event IDs; duplicate/replayed events must have no financial side effects.
+- Only a verified provider event or an independently confirmed status query may settle an order. An accepted HTTP submission is not proof of fulfillment.
+- Wallet debit/reservation, refund, commission, and ledger posting must be implemented as idempotent database transactions with immutable compensating entries. Never debit twice on retries or duplicate callbacks.
+- The unconfigured base adapter always reports `UNKNOWN` and cannot execute a top-up. It is not a simulator.
+
+No carrier endpoint, signature algorithm, callback format, or credential is assumed here. Implement a concrete adapter only after receiving the operator's official technical specification and written authorization. Until then `liveTopupsEnabled` remains `false`.
