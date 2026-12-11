@@ -17,6 +17,7 @@ All request and response bodies use JSON. Authenticated endpoints require:
 - `GET /api/v1/me` — profile and wallet summary.
 - `GET /api/v1/wallet` — wallet balance.
 - `GET /api/v1/orders` — latest 50 customer orders.
+- `GET /api/v1/orders/:id` — details for one order owned by the authenticated customer; returns 404 for orders belonging to other accounts.
 - `POST /api/v1/orders` — request a top-up. Requires `serviceId`, `recipient`, `amount`, and unique `idempotencyKey`.
 
 ## Administrator
