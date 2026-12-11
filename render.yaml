@@ -1,5 +1,13 @@
-# Render Blueprint for Kazia (free preview hosting)
-# Preview only; not approved for real financial workloads.
+# Render Blueprint for Kazia (free preview hosting only).
+# Real carrier top-ups remain disabled until authorized provider integrations exist.
+databases:
+  - name: kazia-db
+    databaseName: kazia_db
+    user: kazia_db_user
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: 16
+
 services:
   - type: web
     name: kazia-api-ayhamzayat
@@ -19,15 +27,19 @@ services:
       - key: CORS_ORIGIN
         value: https://kazia.onrender.com
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: kazia-db
+          property: connectionString
       - key: DIRECT_URL
-        sync: false
+        fromDatabase:
+          name: kazia-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_PHONE
         sync: false
       - key: ADMIN_PASSWORD
-        sync: false
+        generateValue: true
 
   - type: web
     name: kazia
