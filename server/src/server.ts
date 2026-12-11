@@ -363,7 +363,7 @@ app.get("/api/v1/admin/system/readiness", { preHandler: requireAdmin }, async ()
     "Obtain written legal classification and any required Central Bank license/approval.",
     "Execute operator or authorized-distributor agreements and obtain official API specifications.",
     "Implement and test each carrier adapter, signed callbacks, status queries and reconciliation.",
-    "Implement phone ownership verification (OTP).",
+    ...(twilioVerifyConfigured() ? [] : ["Configure and test Twilio Verify SMS credentials for phone ownership verification (OTP)."]),
     "Complete production hosting, security, backup and financial reconciliation reviews.",
   ],
 }));
