@@ -18,7 +18,8 @@ All request and response bodies use JSON. Authenticated endpoints require:
 - `POST /api/v1/orders` — request a top-up. Requires `serviceId`, `recipient`, `amount`, and unique `idempotencyKey`.
 
 ## Administrator
-- `GET /api/v1/admin/overview` — summary counts; ADMIN role required.\n- `GET /api/v1/admin/system/readiness` — production blockers and carrier integration status; does not expose secrets.
+- `GET /api/v1/admin/overview` — summary counts; ADMIN role required.
+- `GET /api/v1/admin/system/readiness` — production blockers and carrier integration status; does not expose secrets.
 
 ## Independent provider architecture
 Kazia owns its catalog, pricing, users, wallets, orders, and API. The provider adapter contract is internal and network-oriented (MTN / SYRIATEL), with no dependency on a third-party reseller platform.
