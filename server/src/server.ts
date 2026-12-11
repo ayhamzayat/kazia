@@ -146,6 +146,7 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "بيانات التسجيل غير صحيحة", details: parsed.error.flatten() });
 
+  let phoneVerified = false;
   if (nodeEnv === "production") {
     if (!parsed.data.verificationToken || !twilioVerifyConfigured()) {
       return reply.code(403).send({ error: "PHONE_VERIFICATION_REQUIRED", message: "تحقق من ملكية رقم الهاتف قبل إنشاء الحساب." });
@@ -155,6 +156,7 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
       if (verification.purpose !== "phone_verification" || verification.phone !== parsed.data.phone) {
         return reply.code(403).send({ error: "PHONE_VERIFICATION_REQUIRED", message: "رمز التحقق لا يطابق رقم الهاتف." });
       }
+      phoneVerified = true;
     } catch {
       return reply.code(403).send({ error: "PHONE_VERIFICATION_EXPIRED", message: "انتهت صلاحية التحقق. أعد تأكيد رقم الهاتف." });
     }
@@ -169,6 +171,7 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
       name: parsed.data.name,
       phone: parsed.data.phone,
       passwordHash,
+      phoneVerifiedAt: phoneVerified ? new Date() : null,
       wallet: { create: { currency: "SYP" } },
     },
     select: { id: true, name: true, phone: true, role: true },
@@ -193,10 +196,11 @@ app.post("/api/v1/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 
 app.get("/api/v1/me", { preHandler: authenticate }, async (request, reply) => {
   const user = await prisma.user.findUnique({
     where: { id: request.authUser!.sub },
-    select: { id: true, name: true, phone: true, role: true, wallet: { select: { balance: true, currency: true } } },
+    select: { id: true, name: true, phone: true, role: true, phoneVerifiedAt: true, wallet: { select: { balance: true, currency: true } } },
   });
   if (!user) return reply.code(404).send({ error: "المستخدم غير موجود" });
-  return user;
+  const { phoneVerifiedAt, ...profile } = user;
+  return { ...profile, phoneVerified: Boolean(phoneVerifiedAt) };
 });
 
 app.patch("/api/v1/me", { preHandler: authenticate }, async (request, reply) => {
@@ -205,9 +209,10 @@ app.patch("/api/v1/me", { preHandler: authenticate }, async (request, reply) => 
   const user = await prisma.user.update({
     where: { id: request.authUser!.sub },
     data: { name: parsed.data.name },
-    select: { id: true, name: true, phone: true, role: true, wallet: { select: { balance: true, currency: true } } },
+    select: { id: true, name: true, phone: true, role: true, phoneVerifiedAt: true, wallet: { select: { balance: true, currency: true } } },
   });
-  return user;
+  const { phoneVerifiedAt, ...profile } = user;
+  return { ...profile, phoneVerified: Boolean(phoneVerifiedAt) };
 });
 
 app.post("/api/v1/me/password", { preHandler: authenticate, config: { rateLimit: { max: 5, timeWindow: "10 minutes" } } }, async (request, reply) => {
