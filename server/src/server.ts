@@ -199,6 +199,32 @@ app.get("/api/v1/me", { preHandler: authenticate }, async (request, reply) => {
   return user;
 });
 
+app.patch("/api/v1/me", { preHandler: authenticate }, async (request, reply) => {
+  const parsed = z.object({ name: z.string().trim().min(2).max(80) }).strict().safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "الاسم يجب أن يكون بين حرفين و80 حرفاً." });
+  const user = await prisma.user.update({
+    where: { id: request.authUser!.sub },
+    data: { name: parsed.data.name },
+    select: { id: true, name: true, phone: true, role: true, wallet: { select: { balance: true, currency: true } } },
+  });
+  return user;
+});
+
+app.post("/api/v1/me/password", { preHandler: authenticate, config: { rateLimit: { max: 5, timeWindow: "10 minutes" } } }, async (request, reply) => {
+  const parsed = z.object({
+    currentPassword: z.string().min(1).max(100),
+    newPassword: z.string().min(8).max(100),
+  }).strict().safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف." });
+  const user = await prisma.user.findUnique({ where: { id: request.authUser!.sub } });
+  if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    return reply.code(400).send({ error: "كلمة المرور الحالية غير صحيحة." });
+  }
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  return { success: true, message: "تم تغيير كلمة المرور بنجاح." };
+});
+
 app.get("/api/v1/services", async () => {
   return prisma.service.findMany({
     where: { isActive: true },
