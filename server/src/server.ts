@@ -104,7 +104,7 @@ async function twilioVerifyRequest(path: string, values: Record<string, string>)
 
 app.post("/api/v1/auth/otp/request", { config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } }, async (request, reply) => {
   const parsed = z.object({
-    phone: z.string().regex(/^09\\d{8}$/),
+    phone: z.string().regex(/^09\d{8}$/),
     channel: z.enum(["auto", "whatsapp", "sms"]).default("auto"),
   }).safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو قناة الإرسال غير صحيحة" });
