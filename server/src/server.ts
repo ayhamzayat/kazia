@@ -851,6 +851,27 @@ app.setErrorHandler((error, _request, reply) => {
   return reply.code(500).send({ error: "حدث خطأ داخلي" });
 });
 
+async function ensureStarterServices() {
+  const starterServices = [
+    { code: "MTN_UNITS", name: "شحن وحدات MTN", category: "اتصالات", provider: "MTN" },
+    { code: "SYRIATEL_UNITS", name: "شحن وحدات سيرياتيل", category: "اتصالات", provider: "SYRIATEL" },
+  ] as const;
+  for (const service of starterServices) {
+    await prisma.service.upsert({
+      where: { code: service.code },
+      // Never overwrite administrator-managed prices, descriptions, or activation state.
+      update: {},
+      create: {
+        ...service,
+        isActive: false,
+        requiresPhone: true,
+        price: 0,
+        costPrice: 0,
+      },
+    });
+  }
+}
+
 async function bootstrapAdmin() {
   const phone = process.env.ADMIN_PHONE;
   const password = process.env.ADMIN_PASSWORD;
@@ -885,6 +906,7 @@ async function bootstrapAdmin() {
 const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? "0.0.0.0";
 try {
+  await ensureStarterServices();
   await bootstrapAdmin();
   await app.listen({ port, host });
 } catch (error) {
