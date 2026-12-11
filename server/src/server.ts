@@ -524,15 +524,16 @@ app.delete("/api/v1/admin/services/:id", { preHandler: requireAdmin }, async (re
 // Admin customer and agent management
 app.get("/api/v1/admin/users", { preHandler: requireAdmin }, async (request) => {
   const query = z.object({ q: z.string().max(80).optional(), role: z.nativeEnum(UserRole).optional() }).parse(request.query);
-  return prisma.user.findMany({
+  const users = await prisma.user.findMany({
     where: {
       ...(query.role ? { role: query.role } : {}),
       ...(query.q ? { OR: [{ name: { contains: query.q } }, { phone: { contains: query.q } }] } : {}),
     },
-    select: { id: true, name: true, phone: true, role: true, isActive: true, commissionRate: true, agentId: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
+    select: { id: true, name: true, phone: true, role: true, isActive: true, phoneVerifiedAt: true, commissionRate: true, agentId: true, createdAt: true, wallet: { select: { balance: true, currency: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
+  return users.map(({ phoneVerifiedAt, ...user }) => ({ ...user, phoneVerified: Boolean(phoneVerifiedAt) }));
 });
 
 app.patch("/api/v1/admin/users/:id", { preHandler: requireAdmin }, async (request, reply) => {
