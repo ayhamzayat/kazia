@@ -81,3 +81,12 @@ Every balance change and its ledger entry are committed in one serializable data
 - `GET /api/v1/agent/customers/:customerId/orders` — AGENT-only read access to the latest orders (default 50, maximum 100) for a customer currently assigned to the signed-in agent. Returns the assigned customer profile and order/service details. Requests for customers outside the agent assignment return 404. This endpoint cannot modify order status or trigger fulfillment.
 - `GET /api/v1/admin/agents/:id/statement` — ADMIN-only version of the same statement for a selected agent; supports the same filters.
 - These endpoints are read-only and use the commission records and immutable wallet ledger. Commission amounts are credited to the agent wallet when a provider callback confirms a successful order; this is not an unpaid-liability or cash-settlement workflow. Wallet balance can also reflect other ledger movements.
+
+
+## Customer phone verification (production)
+
+- `POST /api/v1/auth/otp/request` — body: `{ "phone": "09xxxxxxxx" }`; requests an SMS verification using the server-side Twilio Verify service.
+- `POST /api/v1/auth/otp/verify` — body: `{ "phone": "09xxxxxxxx", "code": "123456" }`; returns a short-lived `verificationToken` only after the SMS provider approves the code.
+- Production `POST /api/v1/auth/register` requires the matching `verificationToken`. Verification tokens expire after 10 minutes.
+- Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` as server environment secrets. Never commit real values or expose them to the browser or Android application.
+- Syrian local numbers in the `09xxxxxxxx` format are converted to the international `+9639xxxxxxxx` format before requesting verification. Confirm that the chosen SMS provider and account are authorized and can deliver to the intended destination before enabling production signup.
