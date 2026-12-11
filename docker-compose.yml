@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: kazia
       POSTGRES_USER: kazia
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kazia_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
     volumes:
       - kazia_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -27,9 +27,9 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 8080
-      DATABASE_URL: postgresql://kazia:${POSTGRES_PASSWORD:-kazia_dev_password}@db:5432/kazia?schema=public
-      CORS_ORIGIN: ${KAZIA_WEB_ORIGIN:-http://localhost:8081}
-    command: ["sh", "-c", "npx prisma db push && node dist/server.js"]
+      DATABASE_URL: postgresql://kazia:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@db:5432/kazia?schema=public
+      CORS_ORIGIN: ${KAZIA_WEB_ORIGIN:?Set KAZIA_WEB_ORIGIN in the root .env file}
+    command: ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
     depends_on:
       db:
         condition: service_healthy

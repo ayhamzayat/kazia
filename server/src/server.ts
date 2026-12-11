@@ -72,7 +72,15 @@ app.get("/health", async (_request, reply) => {
   }
 });
 
-app.post("/api/v1/auth/register", async (request, reply) => {
+app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
+  // A phone number alone does not prove ownership. Until an OTP/SMS provider is
+  // integrated and verified, public registration is blocked in production.
+  if (nodeEnv === "production") {
+    return reply.code(503).send({
+      error: "PHONE_VERIFICATION_REQUIRED",
+      message: "إنشاء الحسابات متوقف مؤقتاً حتى تفعيل التحقق من ملكية رقم الهاتف.",
+    });
+  }
   const schema = z.object({
     name: z.string().min(2).max(80),
     phone: z.string().regex(/^09\d{8}$/),
@@ -98,7 +106,7 @@ app.post("/api/v1/auth/register", async (request, reply) => {
   return reply.code(201).send({ user, token });
 });
 
-app.post("/api/v1/auth/login", async (request, reply) => {
+app.post("/api/v1/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
   const schema = z.object({ phone: z.string().regex(/^09\d{8}$/), password: z.string().min(1) });
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "رقم الهاتف أو كلمة المرور غير صحيحة" });
@@ -267,6 +275,28 @@ app.get("/api/v1/admin/overview", { preHandler: requireAdmin }, async () => {
   return { users, services, orders, successfulOrders };
 });
 
+// Explicit production gates. This endpoint reports configuration state only;
+// it never exposes secrets or claims that a carrier adapter is live.
+app.get("/api/v1/admin/system/readiness", { preHandler: requireAdmin }, async () => ({
+  environment: nodeEnv,
+  database: "connected",
+  customerPhoneVerification: "not_implemented",
+  carriers: {
+    MTN: { adapter: "not_implemented", authorizedCredentials: "not_configured", liveTopups: false },
+    SYRIATEL: { adapter: "not_implemented", authorizedCredentials: "not_configured", liveTopups: false },
+  },
+  providerCallbacks: nodeEnv === "production" ? "disabled_until_signed_provider_adapter" : "development_only_shared_secret",
+  productionMigrations: "prisma_migrate_deploy",
+  liveTopupsEnabled: false,
+  blockers: [
+    "Obtain written legal classification and any required Central Bank license/approval.",
+    "Execute operator or authorized-distributor agreements and obtain official API specifications.",
+    "Implement and test each carrier adapter, signed callbacks, status queries and reconciliation.",
+    "Implement phone ownership verification (OTP).",
+    "Complete production hosting, security, backup and financial reconciliation reviews.",
+  ],
+}));
+
 // Admin service catalogue management
 app.get("/api/v1/admin/services", { preHandler: requireAdmin }, async () => {
   return prisma.service.findMany({ orderBy: [{ provider: "asc" }, { name: "asc" }] });
@@ -432,6 +462,11 @@ app.patch("/api/v1/admin/orders/:id", { preHandler: requireAdmin }, async (reque
  * is authorized. Admins cannot manually mark an order as successful.
  */
 app.post("/api/v1/internal/orders/:id/settle", async (request, reply) => {
+  // The legacy static shared-secret callback is development-only. Production
+  // callbacks must use the operator's documented signature and replay controls.
+  if (nodeEnv === "production") {
+    return reply.code(503).send({ error: "PROVIDER_CALLBACK_ADAPTER_NOT_IMPLEMENTED" });
+  }
   const secret = process.env.PROVIDER_WEBHOOK_SECRET;
   if (!secret) return reply.code(503).send({ error: "PROVIDER_WEBHOOK_NOT_CONFIGURED" });
   if (request.headers["x-provider-secret"] !== secret) return reply.code(401).send({ error: "غير مصرح" });
@@ -681,7 +716,7 @@ async function bootstrapAdmin() {
     app.log.warn("ADMIN_PHONE and ADMIN_PASSWORD are not set; no administrator bootstrap was performed.");
     return;
   }
-  if (!phone || !/^09\\d{8}$/.test(phone) || !password || password.length < 12) {
+  if (!phone || !/^09\d{8}$/.test(phone) || !password || password.length < 12) {
     throw new Error("Set a valid ADMIN_PHONE (09xxxxxxxx) and ADMIN_PASSWORD (at least 12 characters) together.");
   }
   const existing = await prisma.user.findUnique({ where: { phone } });
