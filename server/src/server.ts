@@ -187,16 +187,24 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
   if (existing) return reply.code(409).send({ error: "رقم الهاتف مسجل مسبقاً" });
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  const user = await prisma.user.create({
-    data: {
-      name: parsed.data.name,
-      phone: parsed.data.phone,
-      passwordHash,
-      phoneVerifiedAt: phoneVerified ? new Date() : null,
-      wallet: { create: { currency: "SYP" } },
-    },
-    select: { id: true, name: true, phone: true, role: true, phoneVerifiedAt: true },
-  });
+  let user;
+  try {
+    user = await prisma.user.create({
+      data: {
+        name: parsed.data.name,
+        phone: parsed.data.phone,
+        passwordHash,
+        phoneVerifiedAt: phoneVerified ? new Date() : null,
+        wallet: { create: { currency: "SYP" } },
+      },
+      select: { id: true, name: true, phone: true, role: true, phoneVerifiedAt: true },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      return reply.code(409).send({ error: "رقم الهاتف مسجل مسبقاً" });
+    }
+    throw error;
+  }
   const token = app.jwt.sign({ sub: user.id, role: user.role, phone: user.phone }, { expiresIn: "12h" });
   const { phoneVerifiedAt, ...profile } = user;
   return reply.code(201).send({ user: { ...profile, phoneVerified: Boolean(phoneVerifiedAt) }, token });
@@ -830,8 +838,8 @@ app.get("/api/v1/admin/reports/financial", { preHandler: requireAdmin }, async (
     FROM "Order" o
     LEFT JOIN "AgentCommission" c ON c."orderId" = o.id
     WHERE o.status = 'SUCCESS' AND o."createdAt" >= ${from} AND o."createdAt" <= ${to}
-    GROUP BY date_trunc(${bucket}, o."createdAt")
-    ORDER BY period ASC
+    GROUP BY 1
+    ORDER BY 1 ASC
   `);
   const totals = rows.reduce((acc, row) => ({
     orders: acc.orders + Number(row.orders),
