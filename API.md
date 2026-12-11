@@ -8,8 +8,8 @@ All request and response bodies use JSON. Authenticated endpoints require:
 ## Public
 - `GET /health` — Kazia API and database service status.
 - `GET /api/v1/services` — active services only.
-- `POST /api/v1/auth/register` — create customer account in development only. Production registration returns 503 until real phone-ownership OTP verification is implemented.
-- `POST /api/v1/auth/login` — login and receive a 12-hour JWT.
+- `POST /api/v1/auth/register` — create a CUSTOMER account in the shared Kazia database. Production registration requires successful phone-ownership OTP verification.
+- `POST /api/v1/auth/login` — shared login for CUSTOMER, AGENT, and ADMIN accounts; returns the account role and a 12-hour JWT. The website routes the signed-in user to the matching customer, agent, or admin area. Android and website use the same account database and credentials.
 
 ## Customer
 - `GET /api/v1/me` — profile and wallet summary.
@@ -90,3 +90,12 @@ Every balance change and its ledger entry are committed in one serializable data
 - Production `POST /api/v1/auth/register` requires the matching `verificationToken`. Verification tokens expire after 10 minutes.
 - Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` as server environment secrets. Never commit real values or expose them to the browser or Android application.
 - Syrian local numbers in the `09xxxxxxxx` format are converted to the international `+9639xxxxxxxx` format before requesting verification. Confirm that the chosen SMS provider and account are authorized and can deliver to the intended destination before enabling production signup.
+
+
+## Shared website and Android accounts
+
+- A customer account created in the Android app is stored in the same PostgreSQL `User` table used by the website and appears in the ADMIN users list automatically.
+- Customers can sign in to the website with the same phone number and password used in Android. The website loads only the signed-in customer's profile, wallet, and orders through authenticated self-service endpoints.
+- The website's shared sign-in checks the role returned by `POST /api/v1/auth/login`: CUSTOMER opens the personal account, AGENT opens the agent portal, and ADMIN opens the administration dashboard.
+- ADMIN-only endpoints remain protected by server-side role checks. Customer-facing endpoints derive the user ID from the verified JWT and do not accept a browser-supplied user ID to select another account.
+- The website session uses browser session storage; Android stores its own token locally. Both tokens represent the same server-side account and permissions.
