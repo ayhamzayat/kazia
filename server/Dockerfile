@@ -1,5 +1,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
+ENV DATABASE_URL=postgresql://build:build@localhost:5432/build?schema=public
+ENV DIRECT_URL=postgresql://build:build@localhost:5432/build?schema=public
 COPY package*.json ./
 RUN npm install
 COPY prisma ./prisma
