@@ -165,10 +165,12 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
   const parsed = schema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "بيانات التسجيل غير صحيحة", details: parsed.error.flatten() });
 
+  // Registration remains available when no OTP provider is configured.
+  // Accounts created without a valid verification token stay explicitly unverified.
   let phoneVerified = false;
-  if (nodeEnv === "production") {
-    if (!parsed.data.verificationToken || !twilioVerifyConfigured()) {
-      return reply.code(403).send({ error: "PHONE_VERIFICATION_REQUIRED", message: "تحقق من ملكية رقم الهاتف قبل إنشاء الحساب." });
+  if (parsed.data.verificationToken) {
+    if (!twilioVerifyConfigured()) {
+      return reply.code(503).send({ error: "OTP_PROVIDER_NOT_CONFIGURED", message: "خدمة التحقق غير مهيأة؛ أنشئ الحساب كرقم غير موثق أو أعد المحاولة لاحقاً." });
     }
     try {
       const verification = app.jwt.verify<{ purpose: string; phone: string }>(parsed.data.verificationToken);
@@ -193,10 +195,11 @@ app.post("/api/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "
       phoneVerifiedAt: phoneVerified ? new Date() : null,
       wallet: { create: { currency: "SYP" } },
     },
-    select: { id: true, name: true, phone: true, role: true },
+    select: { id: true, name: true, phone: true, role: true, phoneVerifiedAt: true },
   });
   const token = app.jwt.sign({ sub: user.id, role: user.role, phone: user.phone }, { expiresIn: "12h" });
-  return reply.code(201).send({ user, token });
+  const { phoneVerifiedAt, ...profile } = user;
+  return reply.code(201).send({ user: { ...profile, phoneVerified: Boolean(phoneVerifiedAt) }, token });
 });
 
 app.post("/api/v1/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
@@ -301,6 +304,9 @@ app.post("/api/v1/admin/wallets/:userId/adjust", { preHandler: requireAdmin }, a
   }).strict();
   const parsed = schema.safeParse(request.body);
   if (!params.success || !parsed.success) return reply.code(400).send({ error: "بيانات حركة المحفظة غير صحيحة" });
+  const targetUser = await prisma.user.findUnique({ where: { id: params.data.userId }, select: { phoneVerifiedAt: true } });
+  if (!targetUser) return reply.code(404).send({ error: "المستخدم غير موجود" });
+  if (!targetUser.phoneVerifiedAt) return reply.code(403).send({ error: "PHONE_NOT_VERIFIED", message: "لا يمكن إجراء تسوية مالية لحساب قبل توثيق رقم الهاتف." });
   const wallet = await prisma.wallet.findUnique({ where: { userId: params.data.userId } });
   if (!wallet) return reply.code(404).send({ error: "محفظة المستخدم غير موجودة" });
   const amount = new Prisma.Decimal(parsed.data.amount);
