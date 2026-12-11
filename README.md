@@ -38,7 +38,7 @@ Docker Compose ينتظر جاهزية PostgreSQL، ويطبّق ترحيلات 
 
 ## تشغيل التطوير في GitHub Codespaces
 
-قاعدة البيانات تحتاج PostgreSQL متاحاً للخادم. إذا كان Docker متاحاً في Codespace:
+قاعدة البيانات تحتاج PostgreSQL متاحاً للخادم. استخدم ترحيلات Prisma المرقّمة الموجودة في المستودع بدلاً من `db push`. إذا كان Docker متاحاً في Codespace:
 
 ```bash
 cd /workspaces/kazia
